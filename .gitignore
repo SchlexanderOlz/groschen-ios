@@ -4,13 +4,7 @@
 # Log file
 *.log
 
-# BlueJ files
-*.ctxt
-
-# Mobile Tools for Java (J2ME)
-.mtj.tmp/
-
-# Package Files #
+# Package Files
 *.jar
 *.war
 *.nar
@@ -18,10 +12,31 @@
 *.zip
 *.tar.gz
 *.rar
+*.apk
+*.aab
 
-# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
+# Virtual machine crash logs
 hs_err_pid*
 replay_pid*
 
-# Kotlin Gradle plugin data, see https://kotlinlang.org/docs/whatsnew20.html#new-directory-for-kotlin-data-in-gradle-projects
+# Gradle & Android build outputs
+.gradle/
 .kotlin/
+build/
+**/build/
+captures/
+local.properties
+*.keystore
+*.jks
+
+# IDE files
+.idea/
+*.iml
+
+# Local reference research & unredacted lab materials (never redistribute)
+/reference_stuff
+.env
+*.env
+
+.env
+*.env

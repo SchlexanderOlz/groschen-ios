@@ -1,0 +1,548 @@
+package org.groschen.spar.identity
+
+import java.util.UUID
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.groschen.core.barcode.ServerTimeClock
+import org.groschen.core.model.AccountMode
+import org.groschen.core.model.AuthLifecycleState
+import org.groschen.core.model.IdentityArchiveStatus
+import org.groschen.core.model.IdentityHistoryRecord
+import org.groschen.core.model.Redactor
+import org.groschen.spar.auth.CdcAuthException
+import org.groschen.spar.auth.CdcConfigurationException
+import org.groschen.spar.auth.CdcSession
+import org.groschen.spar.auth.CdcSessionInvalidException
+import org.groschen.spar.auth.SapCdcClient
+import org.groschen.spar.auth.SparTokenManager
+import org.groschen.spar.auth.TokenRefreshException
+import org.groschen.spar.config.SparInteropConfig
+import org.groschen.spar.http.AuthenticatedSparHttpClient
+import org.groschen.spar.id.SparIdServiceClient
+import org.groschen.spar.vault.CredentialVault
+import org.groschen.spar.vault.StoredVaultPayload
+
+/**
+ * Decoupled bridge allowing [IdentityLifecycleManager] to record non-secret identity lifecycle
+ * milestones into `:core:ledger`'s persistent local archive without coupling `:core:ledger` to `:spar-integration`.
+ */
+interface IdentityArchiveBridge {
+    suspend fun upsertIdentityHistory(record: IdentityHistoryRecord)
+    suspend fun updateIdentityStatus(
+        localIdentityId: String,
+        status: IdentityArchiveStatus,
+        lastActiveAtEpochMs: Long,
+        endedAtEpochMs: Long?,
+    )
+}
+
+data class IdentityStatusSnapshot(
+    val lifecycleState: AuthLifecycleState,
+    val accountMode: AccountMode,
+    val localInstallId: String,
+    val activeIdentityRecordId: String?,
+    val identityLabel: String?,
+    val cdcFingerprint: String?,
+    val auidFingerprint: String?,
+    val hasStoredCredentials: Boolean,
+    val hasStagedRecoveryCredentials: Boolean,
+    val hasActiveCdcSession: Boolean,
+    val hasValidJwt: Boolean,
+    val jwtExpiresAtEpochSec: Long?,
+    val hasSparIdProvisioned: Boolean,
+    val hasTotpInteropConfigured: Boolean,
+    val sparNetworkEnabled: Boolean,
+    val hasCdcInteropConfigured: Boolean,
+    val serverClockSkewMs: Long,
+    val isServerClockSynced: Boolean,
+    val isOfflineCachedSession: Boolean = false,
+    val lastAuthenticatedAtEpochMs: Long? = null,
+    val lastErrorRedacted: String? = null,
+)
+
+/**
+ * Manages the user-controlled SPAR identity lifecycle with strict guarantees:
+ * 1. Never creates identities automatically in the background or on login failure.
+ * 2. Crash-safe onboarding stages UUIDs to the encrypted vault before calling `accounts.register`.
+ * 3. Strictly separates local logout, local credential reset, and explicit remote account deletion.
+ * 4. Preserves local identity history and never touches the Lifetime Savings Ledger on logout/reset.
+ */
+class IdentityLifecycleManager(
+    private val vault: CredentialVault,
+    private val baseInteropDefaults: SparInteropConfig,
+    private val serverClock: ServerTimeClock,
+    private val cdcClient: SapCdcClient,
+    private val archiveBridge: IdentityArchiveBridge? = null,
+    private val localClockEpochMs: () -> Long = { System.currentTimeMillis() },
+) {
+    private val lock = Any()
+
+    @Volatile
+    private var vaultState: StoredVaultPayload = runCatching { vault.load() }.getOrDefault(StoredVaultPayload())
+
+    @Volatile
+    private var sessionInvalidated: Boolean = false
+
+    @Volatile
+    private var offlineCachedSession: Boolean = false
+
+    val tokenManager: SparTokenManager = SparTokenManager(
+        cdcClient = cdcClient,
+        serverClock = serverClock,
+        sessionProvider = { currentCdcSessionOrNull() },
+        reauthenticateExistingCallback = { reauthenticateCommittedIdentitySync() },
+    )
+
+    private val _status = MutableStateFlow(computeSnapshot(lastError = null))
+    val status: StateFlow<IdentityStatusSnapshot> = _status.asStateFlow()
+
+    init {
+        cdcClient.seedDeviceTokens(
+            gmid = vaultState.gmid,
+            ucid = vaultState.ucid,
+            refreshTimeMs = vaultState.gmidRefreshTimeMs,
+        )
+    }
+
+    fun effectiveInteropConfig(): SparInteropConfig {
+        val v = vaultState
+        return baseInteropDefaults.copy(
+            cdcApiDomain = v.overrideCdcDomain.ifBlank { baseInteropDefaults.cdcApiDomain },
+            cdcApiKey = v.overrideCdcApiKey.ifBlank { baseInteropDefaults.cdcApiKey },
+            cdcJwtApiKey = v.overrideCdcJwtApiKey.ifBlank { baseInteropDefaults.cdcJwtApiKey },
+            totpAesKeyUtf8 = v.overrideTotpAesKey.ifBlank { baseInteropDefaults.totpAesKeyUtf8 },
+            totpPepperUtf8 = v.overrideTotpPepper.ifBlank { baseInteropDefaults.totpPepperUtf8 },
+            sparNetworkEnabled = v.sparNetworkEnabled,
+        )
+    }
+
+    /**
+     * Retrieves the currently provisioned `(auid, userSecret)` pair exclusively for the checkout
+     * barcode generator, returning null whenever unauthenticated or logged out.
+     */
+    fun activeSparIdMaterialOrNull(): Pair<String, String>? {
+        val v = vaultState
+        if (!v.hasActiveSessionTokens || !v.hasSparIdProvisioned) return null
+        return v.auid to v.userSecret
+    }
+
+    fun currentCdcUidOrNull(): String? =
+        vaultState.cdcUid.takeIf { it.isNotBlank() && vaultState.hasActiveSessionTokens }
+
+    fun activeLocalIdentityIdOrNull(): String? =
+        vaultState.localIdentityRecordId.takeIf { it.isNotBlank() }
+
+    fun activeIdentityFingerprintOrNull(): String? =
+        vaultState.cdcUid.takeIf { it.isNotBlank() }?.let { Redactor.nonReversibleIdentityFingerprint(it) }
+
+    fun updateInteropSettings(
+        cdcApiKey: String? = null,
+        cdcJwtApiKey: String? = null,
+        cdcDomain: String? = null,
+        totpAesKey: String? = null,
+        totpPepper: String? = null,
+        sparNetworkEnabled: Boolean? = null,
+    ) {
+        synchronized(lock) {
+            val cur = vaultState
+            val updated = cur.copy(
+                overrideCdcApiKey = cdcApiKey?.trim() ?: cur.overrideCdcApiKey,
+                overrideCdcJwtApiKey = cdcJwtApiKey?.trim() ?: cur.overrideCdcJwtApiKey,
+                overrideCdcDomain = cdcDomain?.trim() ?: cur.overrideCdcDomain,
+                overrideTotpAesKey = totpAesKey ?: cur.overrideTotpAesKey,
+                overrideTotpPepper = totpPepper ?: cur.overrideTotpPepper,
+                sparNetworkEnabled = sparNetworkEnabled ?: cur.sparNetworkEnabled,
+            )
+            persistLocked(updated)
+        }
+        emitSnapshot()
+    }
+
+    /**
+     * Resumes an already-persisted active session across application restarts if network is enabled.
+     * NEVER creates a new identity on startup or failure.
+     */
+    suspend fun resumeExistingSessionIfAuthorized(sparIdClient: SparIdServiceClient): IdentityStatusSnapshot {
+        val v = vaultState
+        val cfg = effectiveInteropConfig()
+        if (!cfg.sparNetworkEnabled || !v.hasActiveSessionTokens || !cfg.hasCdcCredentialsConfigured) {
+            return emitSnapshot()
+        }
+        return try {
+            tokenManager.getValidToken()
+            if (!v.hasSparIdProvisioned && v.cdcUid.isNotBlank()) {
+                val sparId = sparIdClient.initializeIdentity(v.cdcUid, allowCreatePost = true)
+                recordSparIdProvisioned(sparId.auid, sparId.userSecret)
+            } else {
+                touchActivityTimestamp()
+            }
+            sessionInvalidated = false
+            offlineCachedSession = false
+            syncActiveIdentityToArchive()
+            emitSnapshot(lastError = null)
+        } catch (exc: Exception) {
+            val isAuthRejection = isAuthOrSessionRejection(exc)
+            if (isAuthRejection) {
+                sessionInvalidated = true
+                offlineCachedSession = false
+            } else {
+                offlineCachedSession = true
+            }
+            emitSnapshot(lastError = Redactor.redactText(exc.message ?: "Session refresh failed"))
+        }
+    }
+
+    private fun isAuthOrSessionRejection(exc: Throwable): Boolean {
+        var cur: Throwable? = exc
+        while (cur != null) {
+            if (cur is CdcSessionInvalidException || cur is CdcAuthException) return true
+            if (cur is TokenRefreshException && cur.cause == null) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    /**
+     * Explicit user-initiated anonymous identity onboarding with crash-safe UUID staging.
+     */
+    suspend fun onboardNewAnonymousIdentityExplicitly(
+        sparIdClient: SparIdServiceClient,
+        termsAccepted: Boolean,
+        customLabel: String? = null,
+    ): IdentityStatusSnapshot {
+        if (!termsAccepted) {
+            throw CdcConfigurationException("SPAR app terms consent is required to onboard an anonymous identity.")
+        }
+        val staged = synchronized(lock) {
+            val cur = vaultState
+            if (cur.hasCommittedCredentials) {
+                throw IllegalStateException(
+                    "An existing identity is already stored locally. Reset local credentials explicitly before creating a new identity."
+                )
+            }
+            val nextTempUser = cur.tempUsername.ifBlank { UUID.randomUUID().toString() }
+            val nextTempPass = cur.tempPassword.ifBlank { UUID.randomUUID().toString() }
+            val nextRecordId = cur.localIdentityRecordId.ifBlank { UUID.randomUUID().toString() }
+            val nowMs = localClockEpochMs()
+            val label = customLabel?.trim()?.takeIf { it.isNotEmpty() }
+                ?: cur.identityLabel.ifBlank { "SPAR-Begleitkonto" }
+            val stagedPayload = cur.copy(
+                localIdentityRecordId = nextRecordId,
+                identityLabel = label,
+                createdAtEpochMs = if (cur.createdAtEpochMs > 0L) cur.createdAtEpochMs else nowMs,
+                lastActiveAtEpochMs = nowMs,
+                tempUsername = nextTempUser,
+                tempPassword = nextTempPass,
+            )
+            persistLocked(stagedPayload)
+            stagedPayload
+        }
+        emitSnapshot()
+
+        val session = cdcClient.registerAnonymousOnboarding(
+            username = staged.tempUsername,
+            password = staged.tempPassword,
+            termsAccepted = true,
+        )
+
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            val committed = vaultState.copy(
+                accountMode = AccountMode.ANONYMOUS,
+                username = staged.tempUsername,
+                password = staged.tempPassword,
+                tempUsername = "",
+                tempPassword = "",
+                cdcUid = session.cdcUid,
+                isAnonymous = session.isAnonymous,
+                isVerified = session.isVerified,
+                sessionToken = session.sessionToken,
+                sessionSecret = session.sessionSecret,
+                gmid = cdcClient.gmid,
+                ucid = cdcClient.ucid,
+                gmidRefreshTimeMs = cdcClient.gmidRefreshTimeMs,
+                lastActiveAtEpochMs = nowMs,
+            )
+            persistLocked(committed)
+        }
+
+        tokenManager.refreshToken()
+        val sparId = sparIdClient.initializeIdentity(session.cdcUid, allowCreatePost = true)
+        recordSparIdProvisioned(sparId.auid, sparId.userSecret)
+        sessionInvalidated = false
+        offlineCachedSession = false
+        syncActiveIdentityToArchive()
+        return emitSnapshot(lastError = null)
+    }
+
+    /**
+     * Discards interrupted staged onboarding credentials at explicit user request.
+     */
+    fun discardStagedOnboardingExplicitly(): IdentityStatusSnapshot {
+        synchronized(lock) {
+            val cleaned = vaultState.copy(
+                tempUsername = "",
+                tempPassword = "",
+                localIdentityRecordId = if (vaultState.hasCommittedCredentials) vaultState.localIdentityRecordId else "",
+            )
+            persistLocked(cleaned)
+        }
+        return emitSnapshot(lastError = null)
+    }
+
+    /**
+     * Explicit user-initiated login using stored local credentials (e.g. after local logout).
+     */
+    suspend fun loginStoredCredentialsExplicitly(sparIdClient: SparIdServiceClient): IdentityStatusSnapshot {
+        val session = reauthenticateCommittedIdentitySync()
+        tokenManager.refreshToken()
+        if (!vaultState.hasSparIdProvisioned) {
+            val sparId = sparIdClient.initializeIdentity(session.cdcUid, allowCreatePost = true)
+            recordSparIdProvisioned(sparId.auid, sparId.userSecret)
+        }
+        sessionInvalidated = false
+        offlineCachedSession = false
+        syncActiveIdentityToArchive()
+        return emitSnapshot(lastError = null)
+    }
+
+    /**
+     * Local Logout: terminates active SAP CDC session and clears JWT/session tokens while
+     * retaining encrypted credentials for future re-login and preserving all ledger history.
+     */
+    suspend fun logoutActiveSessionExplicitly(): IdentityStatusSnapshot {
+        val activeSession = currentCdcSessionOrNull()
+        val recordId = vaultState.localIdentityRecordId
+        if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
+            runCatching { cdcClient.logout(activeSession) }
+        }
+        tokenManager.clear()
+        sessionInvalidated = false
+        offlineCachedSession = false
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            persistLocked(vaultState.clearedActiveSessionOnly().copy(lastActiveAtEpochMs = nowMs))
+        }
+        if (recordId.isNotBlank()) {
+            archiveBridge?.updateIdentityStatus(
+                localIdentityId = recordId,
+                status = IdentityArchiveStatus.LOGGED_OUT,
+                lastActiveAtEpochMs = nowMs,
+                endedAtEpochMs = null,
+            )
+        }
+        return emitSnapshot(lastError = null)
+    }
+
+    /**
+     * Local Identity Reset: requires explicit confirmation (`confirmed == true`), logs out active
+     * session if connected, permanently wipes local encrypted credentials & SPAR ID, records the
+     * reset milestone in Identity History, NEVER deletes the remote SPAR account, and 100%
+     * preserves the personal Lifetime Savings Ledger.
+     */
+    suspend fun resetLocalIdentityExplicitly(confirmed: Boolean): IdentityStatusSnapshot {
+        require(confirmed) { "Explicit user confirmation is required before resetting local identity credentials." }
+        val activeSession = currentCdcSessionOrNull()
+        val previousRecordId = vaultState.localIdentityRecordId
+        if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
+            runCatching { cdcClient.logout(activeSession) }
+        }
+        tokenManager.clear()
+        sessionInvalidated = false
+        offlineCachedSession = false
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            vaultState = vault.wipeIdentityPreservingInteropSettings()
+        }
+        if (previousRecordId.isNotBlank()) {
+            archiveBridge?.updateIdentityStatus(
+                localIdentityId = previousRecordId,
+                status = IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET,
+                lastActiveAtEpochMs = nowMs,
+                endedAtEpochMs = nowMs,
+            )
+        }
+        return emitSnapshot(lastError = null)
+    }
+
+    /**
+     * Explicit Remote Account Deletion (`DELETE users/{cdcId}`):
+     * NEVER called by logout or reset. Requires exact confirmation phrase `"REMOTE-DELETE"`.
+     * Still preserves Groschen's local Lifetime Savings Ledger.
+     */
+    suspend fun deleteRemoteAccountExplicitly(
+        httpClient: AuthenticatedSparHttpClient,
+        confirmationPhrase: String,
+    ): IdentityStatusSnapshot {
+        require(confirmationPhrase == REMOTE_DELETE_CONFIRMATION_PHRASE) {
+            "Remote account deletion requires exact confirmation phrase '$REMOTE_DELETE_CONFIRMATION_PHRASE'."
+        }
+        val uid = vaultState.cdcUid
+        require(uid.isNotBlank()) { "No active SPAR identity is connected." }
+        val previousRecordId = vaultState.localIdentityRecordId
+        val cfg = effectiveInteropConfig()
+
+        val resp = httpClient.request(
+            endpointKey = "delete_remote_account",
+            method = "DELETE",
+            baseUrl = cfg.appBaseUrl,
+            relativePath = "users/$uid",
+            authenticated = true,
+        )
+        if (!resp.isSuccess2xx) {
+            throw IllegalStateException("Remote account deletion failed (HTTP ${resp.statusCode}).")
+        }
+
+        tokenManager.clear()
+        sessionInvalidated = false
+        offlineCachedSession = false
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            vaultState = vault.wipeIdentityPreservingInteropSettings()
+        }
+        if (previousRecordId.isNotBlank()) {
+            archiveBridge?.updateIdentityStatus(
+                localIdentityId = previousRecordId,
+                status = IdentityArchiveStatus.REMOTE_DELETED_BY_USER,
+                lastActiveAtEpochMs = nowMs,
+                endedAtEpochMs = nowMs,
+            )
+        }
+        return emitSnapshot(lastError = null)
+    }
+
+    private fun recordSparIdProvisioned(auid: String, userSecret: String) {
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            persistLocked(
+                vaultState.copy(
+                    auid = auid,
+                    userSecret = userSecret,
+                    lastActiveAtEpochMs = nowMs,
+                )
+            )
+        }
+    }
+
+    private fun touchActivityTimestamp() {
+        val nowMs = localClockEpochMs()
+        synchronized(lock) {
+            persistLocked(vaultState.copy(lastActiveAtEpochMs = nowMs))
+        }
+    }
+
+    private suspend fun syncActiveIdentityToArchive() {
+        val v = vaultState
+        if (v.localIdentityRecordId.isBlank() || v.cdcUid.isBlank()) return
+        val nowMs = localClockEpochMs()
+        archiveBridge?.upsertIdentityHistory(
+            IdentityHistoryRecord(
+                localIdentityId = v.localIdentityRecordId,
+                label = v.identityLabel.ifBlank { "SPAR-Begleitkonto" },
+                accountMode = v.accountMode,
+                cdcFingerprint = Redactor.nonReversibleIdentityFingerprint(v.cdcUid),
+                auidFingerprint = v.auid.takeIf { it.isNotBlank() }?.let { Redactor.nonReversibleIdentityFingerprint(it) },
+                createdAtEpochMs = if (v.createdAtEpochMs > 0L) v.createdAtEpochMs else nowMs,
+                lastActiveAtEpochMs = if (v.lastActiveAtEpochMs > 0L) v.lastActiveAtEpochMs else nowMs,
+                endedAtEpochMs = null,
+                status = IdentityArchiveStatus.ACTIVE,
+            )
+        )
+    }
+
+    private fun currentCdcSessionOrNull(): CdcSession? {
+        val v = vaultState
+        if (!v.hasActiveSessionTokens) return null
+        return CdcSession(
+            cdcUid = v.cdcUid,
+            sessionToken = v.sessionToken,
+            sessionSecret = v.sessionSecret,
+            gmid = v.gmid,
+            ucid = v.ucid,
+            gmidRefreshTimeMs = v.gmidRefreshTimeMs,
+            isAnonymous = v.isAnonymous,
+            isVerified = v.isVerified,
+        )
+    }
+
+    private fun reauthenticateCommittedIdentitySync(): CdcSession = synchronized(lock) {
+        val cur = vaultState
+        if (!cur.hasCommittedCredentials) {
+            throw CdcConfigurationException(
+                "No stored anonymous credentials exist; automatic background registration is disabled."
+            )
+        }
+        val renewed = cdcClient.loginExistingAnonymous(cur.username, cur.password)
+        val nowMs = localClockEpochMs()
+        val updated = cur.copy(
+            accountMode = if (renewed.isAnonymous) AccountMode.ANONYMOUS else AccountMode.SIGNED_IN,
+            cdcUid = renewed.cdcUid,
+            sessionToken = renewed.sessionToken,
+            sessionSecret = renewed.sessionSecret,
+            isAnonymous = renewed.isAnonymous,
+            isVerified = renewed.isVerified,
+            gmid = cdcClient.gmid,
+            ucid = cdcClient.ucid,
+            gmidRefreshTimeMs = cdcClient.gmidRefreshTimeMs,
+            lastActiveAtEpochMs = nowMs,
+        )
+        persistLocked(updated)
+        renewed
+    }
+
+    private fun persistLocked(next: StoredVaultPayload) {
+        vault.save(next)
+        vaultState = next
+    }
+
+    private fun emitSnapshot(lastError: String? = _status.value.lastErrorRedacted): IdentityStatusSnapshot {
+        val snap = computeSnapshot(lastError)
+        _status.value = snap
+        return snap
+    }
+
+    private fun computeSnapshot(lastError: String?): IdentityStatusSnapshot {
+        val v = vaultState
+        val cfg = effectiveInteropConfig()
+        val tok = tokenManager.currentState
+        val hasValidJwt = tok != null && !tokenManager.isExpiredOrExpiring()
+
+        val lifecycle = when {
+            sessionInvalidated && v.hasActiveSessionTokens -> AuthLifecycleState.SESSION_EXPIRED_OR_INVALID
+            v.hasActiveSessionTokens && v.hasSparIdProvisioned -> AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED
+            v.hasActiveSessionTokens -> AuthLifecycleState.AUTHENTICATED_NO_SPAR_ID
+            v.hasCommittedCredentials -> AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED
+            v.hasStagedTempCredentials -> AuthLifecycleState.ONBOARDING_RECOVERY_PENDING
+            else -> AuthLifecycleState.UNCONNECTED_GUEST
+        }
+
+        return IdentityStatusSnapshot(
+            lifecycleState = lifecycle,
+            accountMode = if (v.hasActiveSessionTokens) v.accountMode else AccountMode.GUEST,
+            localInstallId = v.localInstallId,
+            activeIdentityRecordId = v.localIdentityRecordId.takeIf { it.isNotBlank() },
+            identityLabel = v.identityLabel.takeIf { it.isNotBlank() },
+            cdcFingerprint = v.cdcUid.takeIf { it.isNotBlank() }?.let { Redactor.nonReversibleIdentityFingerprint(it) },
+            auidFingerprint = v.auid.takeIf { it.isNotBlank() }?.let { Redactor.nonReversibleIdentityFingerprint(it) },
+            hasStoredCredentials = v.hasCommittedCredentials,
+            hasStagedRecoveryCredentials = v.hasStagedTempCredentials,
+            hasActiveCdcSession = v.hasActiveSessionTokens && !sessionInvalidated,
+            hasValidJwt = hasValidJwt && !sessionInvalidated,
+            jwtExpiresAtEpochSec = tok?.claims?.expEpochSec,
+            hasSparIdProvisioned = v.hasSparIdProvisioned,
+            hasTotpInteropConfigured = cfg.hasTotpCryptoConfigured,
+            sparNetworkEnabled = cfg.sparNetworkEnabled,
+            hasCdcInteropConfigured = cfg.hasCdcCredentialsConfigured,
+            serverClockSkewMs = serverClock.currentSkewMillis,
+            isServerClockSynced = serverClock.isSyncedWithServer,
+            isOfflineCachedSession = offlineCachedSession && v.hasActiveSessionTokens,
+            lastAuthenticatedAtEpochMs = v.lastActiveAtEpochMs.takeIf { it > 0L },
+            lastErrorRedacted = lastError,
+        )
+    }
+
+    companion object {
+        const val REMOTE_DELETE_CONFIRMATION_PHRASE = "REMOTE-DELETE"
+    }
+}
