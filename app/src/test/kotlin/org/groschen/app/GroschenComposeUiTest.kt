@@ -110,7 +110,7 @@ class GroschenComposeUiTest {
 
         // Dashboard renders
         composeRule.onNodeWithText("Groschen").assertIsDisplayed()
-        composeRule.onNodeWithText("Lebenszeit-Ersparnis").assertIsDisplayed()
+        composeRule.onNodeWithText("Gesamt erspart").assertIsDisplayed()
 
         // Navigate to SPAR-Code -> unauthenticated refuses to render barcode
         composeRule.onNodeWithText("Code").performClick()
@@ -118,23 +118,23 @@ class GroschenComposeUiTest {
 
         // Navigate to Benefits
         composeRule.onNodeWithText("Vorteile").performClick()
-        composeRule.onNodeWithText("Vorteile & Aktionen").assertIsDisplayed()
+        composeRule.onNodeWithText("Keine aktiven Joker").assertIsDisplayed()
 
         // Navigate to Savings Ledger
-        composeRule.onNodeWithText("Archiv").performClick()
-        composeRule.onNodeWithText("Lebenszeit-Spararchiv").assertIsDisplayed()
+        composeRule.onNodeWithText("Sparbuch").performClick()
+        composeRule.onNodeWithText("Einträge").assertIsDisplayed()
 
         // Navigate to Receipts
         composeRule.onNodeWithText("Bons").performClick()
-        composeRule.onNodeWithText("Kassenbon-Archiv").assertIsDisplayed()
+        composeRule.onNodeWithText("Kassenbons").assertIsDisplayed()
 
-        // Back to Dashboard -> open Identity & Settings -> open Developer Mode
+        // Back to Dashboard -> open Settings -> open Developer Mode
         composeRule.onNodeWithText("Start").performClick()
-        composeRule.onNodeWithContentDescription("Identität & Einstellungen").performClick()
-        composeRule.onNodeWithText("Identität & Datenschutz").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Einstellungen").performClick()
+        composeRule.onNodeWithText("Einstellungen").assertIsDisplayed()
 
-        composeRule.onNodeWithContentDescription("Entwickler- & Forschungsmodus").performClick()
-        composeRule.onNodeWithText("Entwickler- & Forschungsmodus").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Entwicklermodus").performClick()
+        composeRule.onNodeWithText("Entwicklermodus").assertIsDisplayed()
     }
 
     @Test
@@ -148,7 +148,7 @@ class GroschenComposeUiTest {
 
         composeRule.onNodeWithText("Code").performClick()
         composeRule.onNodeWithText("Mein SPAR-Code").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("SPAR-Code Barcode für Kassa-Scanner").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("SPAR-Code Barcode").assertIsDisplayed()
         composeRule.onNodeWithText("9A8b7C").assertIsDisplayed()
         composeRule.onNodeWithText("Joker automatisch einlösen").assertIsDisplayed()
     }

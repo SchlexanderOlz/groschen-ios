@@ -354,7 +354,7 @@ class SapCdcClient(
         ucid?.takeIf { it.isNotBlank() }?.let { reqParams["ucid"] = it }
 
         val shouldSign = session != null && session.isValid && !anonymous && !reqParams.containsKey("regToken")
-        if (shouldSign && session != null) {
+        if (shouldSign) {
             reqParams["oauth_token"] = session.sessionToken
             reqParams["timestamp"] = serverClock.nowEpochSeconds().toString()
             reqParams["sig"] = computeOAuth1Signature(

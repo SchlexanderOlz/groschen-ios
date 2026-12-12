@@ -145,7 +145,7 @@ class GroschenViewModel(
                         customLabel = customLabel,
                     )
                 }
-                postMessage("Anonyme SPAR-Identität eingerichtet und SPAR-ID bereitgestellt.")
+                postMessage("Konto eingerichtet.")
                 refreshPromotions()
             } catch (exc: Exception) {
                 postMessage("Einrichtung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
@@ -167,7 +167,7 @@ class GroschenViewModel(
                 withContext(ioDispatcher) {
                     container.identityManager.loginStoredCredentialsExplicitly(container.sparIdClient)
                 }
-                postMessage("Erfolgreich mit gespeicherten Zugangsdaten angemeldet.")
+                postMessage("Angemeldet.")
                 refreshPromotions()
             } catch (exc: Exception) {
                 postMessage("Anmeldung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
@@ -184,7 +184,7 @@ class GroschenViewModel(
                 withContext(ioDispatcher) {
                     container.identityManager.logoutActiveSessionExplicitly()
                 }
-                postMessage("Abgemeldet. Lokale Zugangsdaten und dein Spararchiv bleiben erhalten.")
+                postMessage("Abgemeldet. Dein Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
                 postMessage("Abmeldung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
@@ -201,7 +201,7 @@ class GroschenViewModel(
                     container.identityManager.resetLocalIdentityExplicitly(confirmed = true)
                     container.promotionsRepository.clearPromotionCacheOnly()
                 }
-                postMessage("Lokale Identität zurückgesetzt. Dein persönliches Spararchiv wurde vollständig erhalten.")
+                postMessage("Lokales Konto zurückgesetzt. Dein Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
                 postMessage("Zurücksetzen fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
@@ -221,7 +221,7 @@ class GroschenViewModel(
                     )
                     container.promotionsRepository.clearPromotionCacheOnly()
                 }
-                postMessage("Remote-Konto gelöscht. Dein lokales Spararchiv bleibt unverändert erhalten.")
+                postMessage("SPAR-Konto gelöscht. Dein lokales Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
                 postMessage("Remote-Löschung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
@@ -233,8 +233,8 @@ class GroschenViewModel(
     fun setSparNetworkEnabled(enabled: Boolean) {
         container.identityManager.updateInteropSettings(sparNetworkEnabled = enabled)
         postMessage(
-            if (enabled) "SPAR-Netzwerkintegration aktiviert."
-            else "Nur-Archiv-Modus aktiv: keine Verbindungen zu SPAR-Servern."
+            if (enabled) "SPAR-Verbindung aktiviert."
+            else "Offline-Modus aktiv."
         )
     }
 
@@ -252,7 +252,7 @@ class GroschenViewModel(
             totpAesKey = totpAesKey,
             totpPepper = totpPepper,
         )
-        postMessage("Interop-Konfiguration verschlüsselt im AndroidKeyStore-Tresor gespeichert.")
+        postMessage("Schlüssel gespeichert.")
     }
 
     // --- Promotions & Checkout Joker Properties ---
@@ -366,12 +366,12 @@ class GroschenViewModel(
                 }
                 val note = when {
                     !outcome.fetchResult.succeeded ->
-                        "Kassenbon-Abruf fehlgeschlagen (${outcome.fetchResult.errorSummary ?: "HTTP ${outcome.fetchResult.httpStatus}"}). Lokales Archiv unverändert."
+                        "Abruf fehlgeschlagen (${outcome.fetchResult.errorSummary ?: "HTTP ${outcome.fetchResult.httpStatus}"})."
                     outcome.fetchResult.items.isEmpty() ->
-                        "GET receiptsanddeposits (HTTP ${outcome.fetchResult.httpStatus}): Server lieferte 0 digitale Bons. Bestehendes lokales Archiv bleibt unverändert."
+                        "Keine digitalen Kassenbons vorhanden."
                     else -> {
                         val r = outcome.ingestionReport
-                        "${r.archivedUniqueCount} neu archiviert, ${r.autoImportedSavingsCount} mit Ersparnis importiert, ${r.flaggedDuplicateCount} Duplikat-Hinweise."
+                        "${r.archivedUniqueCount} neue Bons, ${r.autoImportedSavingsCount} übernommen."
                     }
                 }
                 _opState.value = _opState.value.copy(lastReceiptSyncNote = note)
@@ -418,9 +418,9 @@ class GroschenViewModel(
                     )
                 }
                 val msg = when {
-                    report.flaggedDuplicateCount > 0 -> "Bon archiviert und als mögliches Duplikat markiert (nicht doppelt gezählt)."
-                    report.autoImportedSavingsCount > 0 -> "Bon archiviert und Ersparnis ins Spararchiv übernommen."
-                    else -> "Bon im lokalen Archiv gespeichert."
+                    report.flaggedDuplicateCount > 0 -> "Bon gespeichert (als mögliches Duplikat markiert)."
+                    report.autoImportedSavingsCount > 0 -> "Bon gespeichert und Ersparnis übernommen."
+                    else -> "Bon gespeichert."
                 }
                 postMessage(msg)
             } catch (exc: Exception) {

@@ -31,8 +31,7 @@ class PromotionExpiryWorker(
         if (!archiveFile.exists()) return Result.success()
 
         val state = runCatching {
-            Json { ignoreUnknownKeys = true }
-                .decodeFromString<PromotionArchiveState>(archiveFile.readText(Charsets.UTF_8))
+            archiveJson.decodeFromString<PromotionArchiveState>(archiveFile.readText(Charsets.UTF_8))
         }.getOrNull() ?: return Result.success()
 
         val alerts = state.expiringSoonSummary(System.currentTimeMillis(), withinHours = 36L)
@@ -43,6 +42,7 @@ class PromotionExpiryWorker(
     }
 
     companion object {
+        private val archiveJson = Json { ignoreUnknownKeys = true }
         const val ARCHIVE_FILENAME = "groschen_promotions_archive.json"
         const val CHANNEL_ID = "groschen_benefit_expiry"
         private const val WORK_NAME = "groschen_periodic_expiry_check"

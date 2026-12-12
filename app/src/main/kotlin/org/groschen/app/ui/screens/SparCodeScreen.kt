@@ -39,6 +39,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -89,19 +91,19 @@ fun SparCodeScreen(
     val activity = remember(context) { context.findActivity() }
     var screenshotWarningVisible by remember { mutableStateOf(false) }
 
-    // 250ms UI tick for smooth 15-second TOTP countdown & automatic rotation (zero network calls)
-    var tickCounter by remember { mutableLongStateOf(0L) }
+    // Refresh countdown and 15-second TOTP locally without network calls.
+    var tick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(identityStatus) {
         while (true) {
-            tickCounter += 1L
+            tick += 1L
             delay(250L)
         }
     }
 
-    val readiness = remember(tickCounter, identityStatus) { evaluateReadiness() }
+    val readiness = remember(tick, identityStatus) { evaluateReadiness() }
     val isCodeVisible = readiness is SparCodeReadiness.Ready
 
-    // Keep screen awake and boost brightness to ~90% while a valid SPAR-Code is displayed
+    // Boost brightness and keep screen awake while the barcode is visible at checkout.
     DisposableEffect(activity, isCodeVisible) {
         val window = activity?.window
         if (window != null && isCodeVisible) {
@@ -126,12 +128,10 @@ fun SparCodeScreen(
         }
     }
 
-    // Android 14+ non-intrusive screenshot reminder matching verified checkout guidance
+    // Android 14+ screenshot callback so users know a static screenshot expires after 15 seconds.
     DisposableEffect(activity, isCodeVisible) {
         if (activity != null && isCodeVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val callback = Activity.ScreenCaptureCallback {
-                screenshotWarningVisible = true
-            }
+            val callback = Activity.ScreenCaptureCallback { screenshotWarningVisible = true }
             val registered = runCatching {
                 activity.registerScreenCaptureCallback(activity.mainExecutor, callback)
                 true
@@ -155,9 +155,9 @@ fun SparCodeScreen(
         if (screenshotWarningVisible) {
             item {
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
                     colors = CardDefaults.cardColors(containerColor = StatusWarning.copy(alpha = 0.16f)),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                 ) {
                     Row(
                         modifier = Modifier.padding(14.dp),
@@ -166,7 +166,7 @@ fun SparCodeScreen(
                         Icon(Icons.Default.WarningAmber, contentDescription = null, tint = StatusWarning)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "Hinweis zu Screenshots: Der SPAR-Code aktualisiert sich alle 15 Sekunden. Ein Screenshot funktioniert an der Kassa nicht dauerhaft.",
+                            text = "Der SPAR-Code ändert sich alle 15 Sekunden. Screenshots funktionieren an der Kassa nicht.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -174,43 +174,27 @@ fun SparCodeScreen(
             }
         }
 
-        // Main familiar SPAR-Code checkout card
         item {
             when (readiness) {
-                is SparCodeReadiness.Ready -> {
-                    CheckoutReadyCard(
-                        readiness = readiness,
-                        activeJokerCount = activeJokerCount,
-                        checkoutProperties = checkoutProperties,
-                        isUpdatingProps = isUpdatingCheckoutProps,
-                        onUpdateCheckoutJokerSettings = onUpdateCheckoutJokerSettings,
-                    )
-                }
-                else -> {
-                    CheckoutUnavailableCard(
-                        readiness = readiness,
-                        onOpenIdentitySettings = onOpenIdentitySettings,
-                        onReauthenticate = onReauthenticate,
-                    )
-                }
+                is SparCodeReadiness.Ready -> CheckoutBarcodeCard(
+                    readiness = readiness,
+                    activeJokerCount = activeJokerCount,
+                    checkoutProperties = checkoutProperties,
+                    isUpdatingProps = isUpdatingCheckoutProps,
+                    onUpdateCheckoutJokerSettings = onUpdateCheckoutJokerSettings,
+                )
+                else -> CheckoutUnavailableCard(
+                    readiness = readiness,
+                    onOpenIdentitySettings = onOpenIdentitySettings,
+                    onReauthenticate = onReauthenticate,
+                )
             }
-        }
-
-        // Subtle checkout & verification transparency note
-        item {
-            Text(
-                text = "Unabhängiger Groschen Kassa-Code (ISO/IEC 15417 Code 128). Physischer Kassa-Scanner-Test wird vor erstem produktiven Einsatz empfohlen.",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp),
-            )
         }
     }
 }
 
 @Composable
-private fun CheckoutReadyCard(
+private fun CheckoutBarcodeCard(
     readiness: SparCodeReadiness.Ready,
     activeJokerCount: Int,
     checkoutProperties: CheckoutJokerProperties,
@@ -246,22 +230,16 @@ private fun CheckoutReadyCard(
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                 )
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.16f),
-                ) {
-                    Text(
-                        text = if (readiness.isServerTimeSynced) "Serverzeit • ${remainingSec}s" else "Gerätezeit • ${remainingSec}s",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                Text(
+                    text = "${remainingSec}s",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White.copy(alpha = 0.85f),
+                )
             }
 
             Spacer(Modifier.height(14.dp))
 
-            // High-contrast pure white inner barcode box with >=12X quiet zones and 1.76:1 proportions
+            // High-contrast white barcode frame with 1.76:1 proportions and >=12X quiet zones.
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -278,7 +256,7 @@ private fun CheckoutReadyCard(
                         animationSpec = tween(durationMillis = 100),
                         label = "spar_code_crossfade",
                     ) { payload ->
-                        val barcodeBitmap = remember(payload) {
+                        val bitmap = remember(payload) {
                             Code128Barcode.renderHighContrastBitmap(
                                 payload = payload,
                                 moduleWidthPx = 6,
@@ -287,8 +265,8 @@ private fun CheckoutReadyCard(
                             ).asImageBitmap()
                         }
                         Image(
-                            bitmap = barcodeBitmap,
-                            contentDescription = "SPAR-Code Barcode für Kassa-Scanner",
+                            bitmap = bitmap,
+                            contentDescription = "SPAR-Code Barcode",
                             contentScale = ContentScale.Fit,
                             filterQuality = FilterQuality.None,
                             modifier = Modifier
@@ -301,7 +279,7 @@ private fun CheckoutReadyCard(
 
                     Spacer(Modifier.height(12.dp))
 
-                    // Plain customer ID (AUID) below barcode — NEVER the TOTP digits
+                    // Display plain customer number (AUID), never the TOTP digits.
                     Text(
                         text = readiness.displayAuid,
                         fontFamily = FontFamily.Monospace,
@@ -320,16 +298,16 @@ private fun CheckoutReadyCard(
                 progress = { progress },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(5.dp)
+                    .height(4.dp)
                     .clip(RoundedCornerShape(50)),
                 color = Color(0xFFE2B567),
                 trackColor = Color.White.copy(alpha = 0.22f),
             )
 
             if (readiness.isOfflineCachedSession) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Offline-Modus: Code wird lokal mit gespeicherter SPAR-ID berechnet.",
+                    text = "Offline — Code wird mit lokaler Gerätezeit berechnet",
                     style = MaterialTheme.typography.labelMedium,
                     color = Color(0xFFFFE0A3),
                     textAlign = TextAlign.Center,
@@ -338,7 +316,7 @@ private fun CheckoutReadyCard(
 
             Spacer(Modifier.height(16.dp))
 
-            // Familiar Joker auto-redemption & manual count selector directly below the barcode
+            // Familiar Joker auto-redemption & manual 0..4 selection below the barcode.
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
@@ -357,7 +335,7 @@ private fun CheckoutReadyCard(
                                 color = Color.White,
                             )
                             Text(
-                                text = "Verfügbare Joker: $activeJokerCount (max. 4 pro Einkauf)",
+                                text = "$activeJokerCount verfügbar",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = Color.White.copy(alpha = 0.8f),
                             )
@@ -377,7 +355,7 @@ private fun CheckoutReadyCard(
                     if (!checkoutProperties.promoAutoRedemption) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Anzahl der Joker manuell wählen:",
+                            text = "Anzahl der Joker:",
                             style = MaterialTheme.typography.labelMedium,
                             color = Color.White.copy(alpha = 0.9f),
                         )
@@ -402,62 +380,71 @@ private fun CheckoutReadyCard(
     }
 }
 
+private data class UnavailableStateUi(
+    val icon: ImageVector,
+    val title: String,
+    val message: String,
+    val showReauth: Boolean,
+    val isError: Boolean = false,
+)
+
 @Composable
 private fun CheckoutUnavailableCard(
     readiness: SparCodeReadiness,
     onOpenIdentitySettings: () -> Unit,
     onReauthenticate: () -> Unit,
 ) {
-    val (icon, title, detail, showReauthButton) = when (readiness) {
-        SparCodeReadiness.IntegrationDisabled -> Quad(
-            Icons.Default.NoEncryption,
-            "SPAR-Integration deaktiviert",
-            "Groschen läuft im lokalen Nur-Archiv-Modus. Aktiviere die SPAR-Netzwerkintegration in den Einstellungen, um den Kassa-Code zu verwenden.",
-            false,
+    val ui = when (readiness) {
+        SparCodeReadiness.IntegrationDisabled -> UnavailableStateUi(
+            icon = Icons.Default.NoEncryption,
+            title = "Offline-Modus aktiv",
+            message = "Aktiviere die SPAR-Verbindung in den Einstellungen, um den SPAR-Code anzuzeigen.",
+            showReauth = false,
         )
-        is SparCodeReadiness.SessionInvalid -> Quad(
-            Icons.Default.ErrorOutline,
-            "Sitzung abgelaufen oder ungültig",
-            "${readiness.reason} Groschen zeigt niemals abgelaufene oder unbestätigte Barcodes als gültig an.",
-            true,
+        is SparCodeReadiness.SessionInvalid -> UnavailableStateUi(
+            icon = Icons.Default.ErrorOutline,
+            title = "Sitzung abgelaufen",
+            message = "Bitte melde dich erneut an, damit ein aktueller SPAR-Code erstellt werden kann.",
+            showReauth = true,
+            isError = true,
         )
-        is SparCodeReadiness.NotAuthenticated -> Quad(
-            Icons.Default.Lock,
-            when (readiness.lifecycleState) {
+        is SparCodeReadiness.NotAuthenticated -> UnavailableStateUi(
+            icon = Icons.Default.Lock,
+            title = when (readiness.lifecycleState) {
                 AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED -> "Abgemeldet"
                 AuthLifecycleState.ONBOARDING_RECOVERY_PENDING -> "Einrichtung unvollständig"
                 else -> "Kein SPAR-Konto verbunden"
             },
-            "Verbinde oder reaktiviere deine SPAR-Identität in den Einstellungen, damit ein gültiger 15-Sekunden-SPAR-Code erzeugt werden kann.",
-            readiness.lifecycleState == AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED,
+            message = "Verbinde dein SPAR-Konto in den Einstellungen, um deinen Kassa-Code zu verwenden.",
+            showReauth = readiness.lifecycleState == AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED,
         )
-        SparCodeReadiness.MissingSparId -> Quad(
-            Icons.Default.WarningAmber,
-            "SPAR-ID noch nicht bereitgestellt",
-            "Deine Sitzung ist aktiv, aber `auid` und `userSecret` wurden noch nicht vom SPAR ID Service geladen.",
-            true,
+        SparCodeReadiness.MissingSparId -> UnavailableStateUi(
+            icon = Icons.Default.WarningAmber,
+            title = "SPAR-ID fehlt",
+            message = "Dein Konto ist angemeldet, aber die SPAR-ID konnte noch nicht geladen werden.",
+            showReauth = true,
         )
-        is SparCodeReadiness.MissingTotpInteropConfig -> Quad(
-            Icons.Default.Key,
-            "TOTP-Schlüssel nicht konfiguriert",
-            "Deine Kundennummer (${readiness.displayAuid}) ist vorhanden, aber der 32-Byte AES-GCM-Schlüssel und 16-Zeichen TOTP-Pepper sind nicht hinterlegt. Groschen zeigt keinen unbestätigten Barcode an.",
-            false,
+        is SparCodeReadiness.MissingTotpInteropConfig -> UnavailableStateUi(
+            icon = Icons.Default.Key,
+            title = "Code-Schlüssel fehlen",
+            message = "Kundennummer ${readiness.displayAuid} ist vorhanden. Hinterlege den TOTP AES-Key und Pepper in den Einstellungen.",
+            showReauth = false,
         )
-        is SparCodeReadiness.CryptoVerificationFailed -> Quad(
-            Icons.Default.ErrorOutline,
-            "Kryptografische Prüfung fehlgeschlagen",
-            "Das gespeicherte userSecret konnte nicht entschlüsselt werden (${readiness.reason}). Prüfe deine TOTP-Konfiguration in den Einstellungen.",
-            false,
+        is SparCodeReadiness.CryptoVerificationFailed -> UnavailableStateUi(
+            icon = Icons.Default.ErrorOutline,
+            title = "Entschlüsselung fehlgeschlagen",
+            message = "Prüfe den TOTP AES-Key in den Einstellungen.",
+            showReauth = false,
+            isError = true,
         )
-        is SparCodeReadiness.Ready -> Quad(Icons.Default.Lock, "", "", false)
+        is SparCodeReadiness.Ready -> return
     }
 
-    Card(
+    OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
             .widthIn(max = 460.dp),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = RoundedCornerShape(22.dp),
     ) {
         Column(
             modifier = Modifier
@@ -466,48 +453,38 @@ private fun CheckoutUnavailableCard(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(
-                imageVector = icon,
+                imageVector = ui.icon,
                 contentDescription = null,
-                tint = if (readiness is SparCodeReadiness.SessionInvalid || readiness is SparCodeReadiness.CryptoVerificationFailed) {
-                    StatusDanger
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                modifier = Modifier.size(44.dp),
+                tint = if (ui.isError) StatusDanger else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(40.dp),
             )
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-            )
+            Spacer(Modifier.height(12.dp))
+            Text(text = ui.title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             Text(
-                text = detail,
+                text = ui.message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (showReauthButton) {
+                if (ui.showReauth) {
                     Button(onClick = onReauthenticate) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Erneut anmelden")
+                        Text("Anmelden")
                     }
                 }
                 Button(onClick = onOpenIdentitySettings) {
                     Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Identität & Schlüssel")
+                    Text("Einstellungen")
                 }
             }
         }
     }
 }
-
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

@@ -43,7 +43,7 @@ enum class GroschenDestination(
     DASHBOARD("dashboard", "Start", Icons.Default.Home, true),
     SPAR_CODE("spar_code", "Code", Icons.Default.QrCode2, true),
     BENEFITS("benefits", "Vorteile", Icons.Default.LocalOffer, true),
-    SAVINGS("savings", "Archiv", Icons.Default.AccountBalanceWallet, true),
+    SAVINGS("savings", "Sparbuch", Icons.Default.AccountBalanceWallet, true),
     RECEIPTS("receipts", "Bons", Icons.AutoMirrored.Filled.ReceiptLong, true),
     IDENTITY_SETTINGS("identity_settings", "Identität", null, false),
     DEV_MODE("dev_mode", "Diagnose", null, false),
