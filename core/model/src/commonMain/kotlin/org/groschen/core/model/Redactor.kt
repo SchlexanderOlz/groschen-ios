@@ -1,7 +1,7 @@
 package org.groschen.core.model
 
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -147,9 +147,9 @@ object Redactor {
     fun nonReversibleIdentityFingerprint(rawIdentifier: String): String {
         val trimmed = rawIdentifier.trim()
         if (trimmed.isEmpty()) return "ID-UNKNOWN"
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(("groschen-identity-v1:$trimmed").toByteArray(StandardCharsets.UTF_8))
-        val hex = digest.take(4).joinToString("") { "%02X".format(it) }
+        val digest = CryptographyProvider.Default.get(SHA256).hasher()
+            .hashBlocking(("groschen-identity-v1:$trimmed").encodeToByteArray())
+        val hex = digest.take(4).joinToString("") { it.toUByte().toString(16).uppercase().padStart(2, '0') }
         return "ID-$hex"
     }
 }

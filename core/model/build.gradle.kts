@@ -28,6 +28,8 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             // ViennaTime exposes TimeZone and YearMonth in its public API.
             api(libs.kotlinx.datetime)
+            implementation(libs.cryptography.core)
+            implementation(libs.cryptography.provider.optimal)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
