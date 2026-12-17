@@ -1,7 +1,7 @@
 package org.groschen.spar.config
 
 import org.groschen.core.model.Redactor
-import org.groschen.spar.BuildConfig
+import org.groschen.spar.GroschenBuildConfig
 
 /**
  * Runtime configuration for SPAR / SAP CDC interoperability.
@@ -46,11 +46,11 @@ data class SparInteropConfig(
 
         fun fromLocalBuildDefaults(sparNetworkEnabled: Boolean = true): SparInteropConfig =
             SparInteropConfig(
-                cdcApiDomain = BuildConfig.LOCAL_CDC_DOMAIN.ifBlank { DEFAULT_CDC_DOMAIN },
-                cdcApiKey = BuildConfig.LOCAL_CDC_API_KEY.trim(),
-                cdcJwtApiKey = BuildConfig.LOCAL_CDC_JWT_API_KEY.trim(),
-                totpAesKeyUtf8 = BuildConfig.LOCAL_TOTP_AES_KEY,
-                totpPepperUtf8 = BuildConfig.LOCAL_TOTP_PEPPER,
+                cdcApiDomain = GroschenBuildConfig.LOCAL_CDC_DOMAIN.ifBlank { DEFAULT_CDC_DOMAIN },
+                cdcApiKey = GroschenBuildConfig.LOCAL_CDC_API_KEY.trim(),
+                cdcJwtApiKey = GroschenBuildConfig.LOCAL_CDC_JWT_API_KEY.trim(),
+                totpAesKeyUtf8 = GroschenBuildConfig.LOCAL_TOTP_AES_KEY,
+                totpPepperUtf8 = GroschenBuildConfig.LOCAL_TOTP_PEPPER,
                 sparNetworkEnabled = sparNetworkEnabled,
             )
     }

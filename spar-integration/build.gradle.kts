@@ -1,74 +1,111 @@
+import java.io.StringReader
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.multiplatform)
+    alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.kotlin.serialization)
 }
 
-val localProps = Properties().apply {
-    val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        file.inputStream().use { load(it) }
+/**
+ * Generates `GroschenBuildConfig.kt` with the optional local-development keys.
+ *
+ * The values come from the untracked `local.properties` (zero extracted keys in tracked source) and end up
+ * only in this module's build directory. The task never logs them.
+ */
+@CacheableTask
+abstract class GenerateGroschenBuildConfig : DefaultTask() {
+    @get:Input
+    @get:Optional
+    abstract val localProperties: Property<String>
+
+    @get:Input
+    abstract val packageName: Property<String>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val props = Properties()
+        localProperties.orNull?.let { props.load(StringReader(it)) }
+
+        fun literal(key: String, default: String): String {
+            val raw = props.getProperty(key, default)
+            val escaped = raw
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("$", "\\$")
+            return "\"" + escaped + "\""
+        }
+
+        val pkg = packageName.get()
+        val dir = outputDir.get().asFile.resolve(pkg.replace('.', '/'))
+        dir.deleteRecursively()
+        dir.mkdirs()
+        dir.resolve("GroschenBuildConfig.kt").writeText(
+            """
+            |package $pkg
+            |
+            |internal object GroschenBuildConfig {
+            |    const val LOCAL_CDC_API_KEY: String = ${literal("spar.cdc.apiKey", "")}
+            |    const val LOCAL_CDC_JWT_API_KEY: String = ${literal("spar.cdc.jwtApiKey", "")}
+            |    const val LOCAL_CDC_DOMAIN: String = ${literal("spar.cdc.domain", "eu2.gigya.com")}
+            |    const val LOCAL_TOTP_AES_KEY: String = ${literal("spar.totp.aesKey", "")}
+            |    const val LOCAL_TOTP_PEPPER: String = ${literal("spar.totp.pepper", "")}
+            |}
+            |
+            """.trimMargin()
+        )
     }
 }
 
-fun escapeBuildConfig(raw: String): String =
-    "\"" + raw.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-
-android {
-    namespace = "org.groschen.spar"
-    compileSdk = 36
-
-    defaultConfig {
-        minSdk = 28
-
-        // Zero extracted keys in tracked source; optionally read from untracked local.properties for private local dev.
-        buildConfigField("String", "LOCAL_CDC_API_KEY", escapeBuildConfig(localProps.getProperty("spar.cdc.apiKey", "")))
-        buildConfigField("String", "LOCAL_CDC_JWT_API_KEY", escapeBuildConfig(localProps.getProperty("spar.cdc.jwtApiKey", "")))
-        buildConfigField("String", "LOCAL_CDC_DOMAIN", escapeBuildConfig(localProps.getProperty("spar.cdc.domain", "eu2.gigya.com")))
-        buildConfigField("String", "LOCAL_TOTP_AES_KEY", escapeBuildConfig(localProps.getProperty("spar.totp.aesKey", "")))
-        buildConfigField("String", "LOCAL_TOTP_PEPPER", escapeBuildConfig(localProps.getProperty("spar.totp.pepper", "")))
-    }
-
-    buildFeatures {
-        buildConfig = true
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    testOptions {
-        unitTests.isIncludeAndroidResources = true
-    }
+val generateGroschenBuildConfig = tasks.register<GenerateGroschenBuildConfig>("generateGroschenBuildConfig") {
+    localProperties.set(
+        providers.fileContents(rootProject.layout.projectDirectory.file("local.properties")).asText
+    )
+    packageName.set("org.groschen.spar")
+    outputDir.set(layout.buildDirectory.dir("generated/groschenBuildConfig/kotlin"))
 }
 
 kotlin {
-    compilerOptions {
-        jvmTarget.set(JvmTarget.JVM_17)
+    android {
+        namespace = "org.groschen.spar"
+        compileSdk = 36
+        minSdk = 28
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
     }
-}
 
-dependencies {
-    api(project(":core:model"))
-    api(project(":core:barcode"))
+    sourceSets {
+        androidMain {
+            kotlin.srcDir(generateGroschenBuildConfig.flatMap { it.outputDir })
+            dependencies {
+                api(project(":core:model"))
+                api(project(":core:barcode"))
 
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.work.runtime.ktx)
+                implementation(libs.androidx.core.ktx)
+                implementation(libs.androidx.work.runtime.ktx)
 
-    implementation(libs.okhttp)
-    implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.serialization.json)
-
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlin.test.junit)
-    testImplementation(libs.google.truth)
-    testImplementation(libs.turbine)
-    testImplementation(libs.robolectric)
-    testImplementation(libs.androidx.test.core)
-    testImplementation(libs.kotlinx.coroutines.test)
+                implementation(libs.okhttp)
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.android)
+                implementation(libs.kotlinx.serialization.json)
+            }
+        }
+        getByName("androidHostTest").dependencies {
+            implementation(libs.junit)
+            implementation(libs.kotlin.test.junit)
+            implementation(libs.google.truth)
+            implementation(libs.turbine)
+            implementation(libs.robolectric)
+            implementation(libs.androidx.test.core)
+            implementation(libs.kotlinx.coroutines.test)
+        }
+    }
 }
