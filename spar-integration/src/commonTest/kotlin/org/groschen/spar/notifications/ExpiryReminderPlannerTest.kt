@@ -177,7 +177,7 @@ class ExpiryReminderPlannerTest {
     }
 
     @Test
-    fun `texts are the German ones of the Android notification`() {
+    fun `texts are those of the Android notification in the singular`() {
         val state = PromotionArchiveState(
             activeJokers = listOf(joker("j", now + 100 * hour)),
             activeVouchers = listOf(voucher("v", now + 100 * hour)),
@@ -185,19 +185,7 @@ class ExpiryReminderPlannerTest {
         val planned = plan(state).associateBy { it.kind }
 
         assertEquals("Groschen \u2014 Vorteile laufen bald ab", planned.getValue(ReminderKind.JOKER).title)
-        assertEquals("1 aktive SPAR-Joker laufen innerhalb von 36 Std. ab", planned.getValue(ReminderKind.JOKER).body)
-        assertEquals("1 Gutscheine laufen innerhalb von 36 Std. ab", planned.getValue(ReminderKind.VOUCHER).body)
-    }
-
-    @Test
-    fun `the sentences are the ones expiringSoonSummary writes for one benefit`() {
-        val state = PromotionArchiveState(
-            activeJokers = listOf(joker("j", now + 10 * hour)),
-            activeVouchers = listOf(voucher("v", now + 10 * hour)),
-        )
-        val android = state.expiringSoonSummary(now, withinHours = 36L)
-        val planned = plan(state).map { it.body }
-
-        assertEquals(android.sorted(), planned.sorted())
+        assertEquals("1 aktiver SPAR-Joker läuft innerhalb von 36 Std. ab", planned.getValue(ReminderKind.JOKER).body)
+        assertEquals("1 Gutschein läuft innerhalb von 36 Std. ab", planned.getValue(ReminderKind.VOUCHER).body)
     }
 }

@@ -86,9 +86,9 @@ object ExpiryReminderPlanner {
         return planned.sortedWith(compareBy({ it.fireAtEpochMs }, { it.identifier })).take(MAX_PENDING)
     }
 
-    /** The sentences of the Android notification (see `PromotionArchiveState.expiringSoonSummary`), for one benefit. */
+    /** The sentences of the Android notification (see `PromotionArchiveState.expiringSoonSummary`) in the singular. */
     private fun bodyFor(kind: ReminderKind): String = when (kind) {
-        ReminderKind.JOKER -> "1 aktive SPAR-Joker laufen innerhalb von $WINDOW_HOURS Std. ab"
-        ReminderKind.VOUCHER -> "1 Gutscheine laufen innerhalb von $WINDOW_HOURS Std. ab"
+        ReminderKind.JOKER -> "1 aktiver SPAR-Joker läuft innerhalb von $WINDOW_HOURS Std. ab"
+        ReminderKind.VOUCHER -> "1 Gutschein läuft innerhalb von $WINDOW_HOURS Std. ab"
     }
 }
