@@ -1,12 +1,18 @@
 package org.groschen.app
 
 import kotlinx.io.files.Path
+import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.nio.file.Files
 import org.groschen.app.ui.GroschenApp
@@ -28,6 +34,7 @@ import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -99,6 +106,32 @@ class GroschenComposeUiTest {
             receiptSyncCoordinator = ReceiptSyncCoordinator(promoSvc, ledgerRepo, idMgr),
         )
         return GroschenViewModel(container, autoResumeOnStart = false)
+    }
+
+    @Test
+    fun `settings leave room for the status bar only once`() = assertTopBarRightBelowStatusBar("identity_settings", "Einstellungen")
+
+    @Test
+    fun `diagnostics leave room for the status bar only once`() = assertTopBarRightBelowStatusBar("dev_mode", "Entwicklermodus")
+
+    private fun assertTopBarRightBelowStatusBar(route: String, title: String) {
+        val vm = buildTestViewModel()
+        val statusBarPx = 60
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, statusBarPx, 0, 0))
+            .build()
+        composeRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                GroschenTheme {
+                    GroschenApp(viewModel = vm, startRoute = route)
+                }
+            }
+        }
+
+        val statusBar = with(composeRule.density) { statusBarPx.toDp() }
+        val bounds = composeRule.onNodeWithText(title).getUnclippedBoundsInRoot()
+        assertTrue("$title at ${bounds.top} lies under the status bar ($statusBar)", bounds.top >= statusBar)
+        assertTrue("$title ends at ${bounds.bottom}, below a 64 dp top bar", bounds.bottom <= statusBar + 64.dp)
     }
 
     @Test

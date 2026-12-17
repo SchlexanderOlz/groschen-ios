@@ -2,6 +2,7 @@
 
 package org.groschen.app.ui
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -119,7 +120,8 @@ fun GroschenApp(
         NavHost(
             navController = navController,
             startDestination = GroschenDestination.startRoute(startRoute),
-            modifier = Modifier.padding(innerPadding),
+            // consumed, so that screens with their own top bar do not leave room for the status bar again
+            modifier = Modifier.padding(innerPadding).consumeWindowInsets(innerPadding),
         ) {
             composable(GroschenDestination.DASHBOARD.route) {
                 DashboardScreen(
