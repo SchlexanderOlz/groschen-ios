@@ -27,7 +27,6 @@ import org.groschen.spar.http.SparPolicyException
 import org.groschen.spar.id.SparIdServiceClient
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 import org.groschen.spar.vault.JvmAesGcmCipherProvider
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class SparAuthAndIdentityTest {
@@ -59,7 +58,7 @@ class SparAuthAndIdentityTest {
         }
 
     @Test
-    fun `oauth1 signing, dual key selection, and anti-captcha guard match verified protocol`() {
+    fun `oauth1 signing, dual key selection, and anti-captcha guard match verified protocol`() = runTest {
         val seenCalls = mutableListOf<Pair<String, Map<String, String>>>()
         val clock = ServerTimeClock({ 1_700_000_000_000L })
         val cfg = SparInteropConfig(cdcApiKey = "KEY_A_TEST", cdcJwtApiKey = "KEY_B_TEST")
@@ -113,7 +112,7 @@ class SparAuthAndIdentityTest {
                 RawHttpResponse(200, emptyMap(), """{"errorCode":401020,"errorMessage":"CAPTCHA required"}""")
             },
         )
-        assertThrows(CdcChallengeRequiredException::class.java) {
+        assertThrowsSuspending<CdcChallengeRequiredException> {
             captchaCdc.handshakeGmid()
         }
     }

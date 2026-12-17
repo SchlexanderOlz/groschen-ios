@@ -40,7 +40,7 @@ data class SparApiResponse(
 }
 
 fun interface SparHttpTransport {
-    fun execute(method: String, url: String, headers: Map<String, String>, jsonBody: String?): RawHttpResponse
+    suspend fun execute(method: String, url: String, headers: Map<String, String>, jsonBody: String?): RawHttpResponse
 }
 
 class OkHttpSparTransport(
@@ -53,7 +53,7 @@ class OkHttpSparTransport(
 ) : SparHttpTransport {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    override fun execute(
+    override suspend fun execute(
         method: String,
         url: String,
         headers: Map<String, String>,
@@ -68,13 +68,7 @@ class OkHttpSparTransport(
         val builder = Request.Builder().url(url).method(upper, reqBody)
         headers.forEach { (k, v) -> builder.header(k, v) }
 
-        client.newCall(builder.build()).execute().use { resp ->
-            val outHeaders = linkedMapOf<String, String>()
-            for (i in 0 until resp.headers.size) {
-                outHeaders[resp.headers.name(i)] = resp.headers.value(i)
-            }
-            return RawHttpResponse(resp.code, outHeaders, resp.body.string())
-        }
+        return client.newCall(builder.build()).awaitRawResponse()
     }
 }
 

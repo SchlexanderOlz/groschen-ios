@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.TreeMap
+import kotlin.coroutines.cancellation.CancellationException
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.serialization.json.Json
@@ -27,6 +28,7 @@ import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.Redactor
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
+import org.groschen.spar.http.awaitRawResponse
 
 open class CdcException(
     rawMessage: String,
@@ -70,7 +72,7 @@ data class RawHttpResponse(
 )
 
 fun interface FormPostTransport {
-    fun executePost(url: String, formEncodedBody: String, headers: Map<String, String>): RawHttpResponse
+    suspend fun executePost(url: String, formEncodedBody: String, headers: Map<String, String>): RawHttpResponse
 }
 
 /**
@@ -110,7 +112,7 @@ class SapCdcClient(
         this.gmidRefreshTimeMs = refreshTimeMs
     }
 
-    fun handshakeGmid(force: Boolean = false): Pair<String, String> {
+    suspend fun handshakeGmid(force: Boolean = false): Pair<String, String> {
         val nowMs = serverClock.nowEpochMillis()
         val curGmid = gmid
         val curUcid = ucid
@@ -130,7 +132,7 @@ class SapCdcClient(
         return gcid to newUcid
     }
 
-    fun registerAnonymousOnboarding(
+    suspend fun registerAnonymousOnboarding(
         username: String,
         password: String,
         termsAccepted: Boolean,
@@ -188,7 +190,7 @@ class SapCdcClient(
         return parseSessionFromAccountResponse(regPayload, isAnonymous = true)
     }
 
-    fun loginExistingAnonymous(username: String, password: String): CdcSession {
+    suspend fun loginExistingAnonymous(username: String, password: String): CdcSession {
         val cfg = requireNetworkAndKey()
         if (username.isBlank() || password.isBlank()) {
             throw CdcAuthException("Stored username and password are required for login.")
@@ -225,7 +227,7 @@ class SapCdcClient(
         return parseSessionFromAccountResponse(payload, isAnonymous = true)
     }
 
-    fun getJwt(
+    suspend fun getJwt(
         session: CdcSession,
         expirationSeconds: Int = 86_400,
         fields: String = "UID,isVerified",
@@ -253,7 +255,7 @@ class SapCdcClient(
         return idToken
     }
 
-    fun fetchCustomConsents(session: CdcSession): Map<String, Boolean> {
+    suspend fun fetchCustomConsents(session: CdcSession): Map<String, Boolean> {
         val cfg = requireNetworkAndKey()
         if (!session.isValid) {
             throw CdcSessionInvalidException("Valid SAP CDC session is required to query consents.")
@@ -289,7 +291,7 @@ class SapCdcClient(
         return result
     }
 
-    fun logout(session: CdcSession): Int {
+    suspend fun logout(session: CdcSession): Int {
         val cfg = requireNetworkAndKey()
         if (!session.isValid) return 0
         val payload = sendCdcRequest(
@@ -326,7 +328,7 @@ class SapCdcClient(
         return "https://$namespace.$domain/$apiName"
     }
 
-    private fun sendCdcRequest(
+    private suspend fun sendCdcRequest(
         apiName: String,
         params: Map<String, String>,
         session: CdcSession? = null,
@@ -377,6 +379,8 @@ class SapCdcClient(
         val response = try {
             transport.executePost(endpointUrl, encodedBody, headers)
         } catch (exc: Exception) {
+            // Cancelling the caller is not a network error: no diagnostics entry, no CdcException.
+            if (exc is CancellationException) throw exc
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
             diagnostics?.recordApiCall(
                 endpointKey = "cdc:$apiName",
@@ -556,19 +560,12 @@ class OkHttpFormPostTransport(
 ) : FormPostTransport {
     private val formMediaType = "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
 
-    override fun executePost(url: String, formEncodedBody: String, headers: Map<String, String>): RawHttpResponse {
+    override suspend fun executePost(url: String, formEncodedBody: String, headers: Map<String, String>): RawHttpResponse {
         val builder = Request.Builder()
             .url(url)
             .post(formEncodedBody.toRequestBody(formMediaType))
         headers.forEach { (k, v) -> builder.header(k, v) }
 
-        client.newCall(builder.build()).execute().use { resp ->
-            val respHeaders = linkedMapOf<String, String>()
-            for (i in 0 until resp.headers.size) {
-                respHeaders[resp.headers.name(i)] = resp.headers.value(i)
-            }
-            val bodyStr = resp.body.string()
-            return RawHttpResponse(resp.code, respHeaders, bodyStr)
-        }
+        return client.newCall(builder.build()).awaitRawResponse()
     }
 }
