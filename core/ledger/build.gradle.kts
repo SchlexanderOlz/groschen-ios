@@ -49,10 +49,6 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
-        commonTest.dependencies {
-            implementation(libs.kotlin.test)
-            implementation(libs.kotlinx.coroutines.test)
-        }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
             implementation(libs.kotlin.test.junit)
