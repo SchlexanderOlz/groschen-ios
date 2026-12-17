@@ -37,29 +37,73 @@ jobs:
   # Slow and expensive: runs only when the head commit message contains "[ios]" or on workflow_dispatch.
   ios:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]')
-    runs-on: macos-26
+    # GitHub often has no free macOS machine and drops a job after 15 minutes. So it waits in two queues, and the
+    # machine that comes first does the work; the other one stops in its first step.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-26, xcode: "26.6" }
+          - { runner: macos-15, xcode: "26.3" }
+    name: ios (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     # Only a newer iOS run replaces a waiting one: macOS runners are scarce, and an ordinary push must not cancel it.
     concurrency:
-      group: ios-${{ contains(github.event.head_commit.message, '[ios]') && github.ref || github.run_id }}
+      group: ios-${{ matrix.runner }}-${{ contains(github.event.head_commit.message, '[ios]') && github.ref || github.run_id }}
       cancel-in-progress: true
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
+      - name: Is the other machine already on it?
+        id: other
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ME: ios (${{ matrix.runner }})
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" > jobs.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          me = os.environ["ME"]
+          jobs = [j for j in json.load(open("jobs.json"))["jobs"] if j["name"].startswith("ios (")]
+          def began(job):
+              return min((s["started_at"] for s in job["steps"] if s.get("started_at")), default=None)
+          mine = next((began(j) for j in jobs if j["name"] == me), None) or "9999"
+          skip = False
+          for job in jobs:
+              if job["name"] == me or not began(job):
+                  continue
+              done = job["status"] == "completed" and job["conclusion"] == "success"
+              first = job["status"] == "in_progress" and (began(job), job["name"]) < (mine, me)
+              skip = skip or done or first
+          print(f"skip={str(skip).lower()}")
+          print(f"{me}: skip={skip}", file=sys.stderr)
+          PY
+          rm jobs.json
       - uses: actions/checkout@v7
+        if: steps.other.outputs.skip != 'true'
       - uses: actions/setup-java@v6
+        if: steps.other.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v6
+        if: steps.other.outputs.skip != 'true'
       - uses: actions/cache@v6
+        if: steps.other.outputs.skip != 'true'
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-
       - name: iOS simulator tests
+        if: steps.other.outputs.skip != 'true'
         run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test :shared:linkDebugFrameworkIosSimulatorArm64 --continue --console=plain
       # A test task without tests is green, too: count them per module.
       - name: iOS test counts
-        if: always()
+        if: ${{ always() && steps.other.outputs.skip != 'true' }}
         run: |
           python3 - <<'PY'
           import glob, sys, xml.etree.ElementTree as ET
@@ -76,16 +120,16 @@ jobs:
           sys.exit(f"no tests ran in {empty}" if empty else 0)
           PY
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: ${{ failure() && steps.other.outputs.skip != 'true' }}
         with:
-          name: ios-test-reports
+          name: ios-test-reports-${{ matrix.runner }}
           path: "**/build/reports/tests/"
           retention-days: 7
 
       # From here on every step runs even if a test module failed (not when the run was cancelled),
       # so that one run shows everything. Each step has its own time limit.
       - name: Install XcodeGen and generate the Xcode project
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -96,17 +140,17 @@ jobs:
           ls -d Groschen.xcodeproj Groschen/Info.plist
           plutil -lint Groschen/Info.plist Groschen/PrivacyInfo.xcprivacy
       - name: Build the app for the simulator (debug, ad-hoc signature)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         timeout-minutes: 40
         run: iosApp/scripts/ci-build-simulator.sh
       - name: Launch on the simulator (start, SPAR-Code, savings, settings)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         timeout-minutes: 20
         run: iosApp/scripts/ci-simulator-run.sh
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         with:
-          name: ios-simulator-run
+          name: ios-simulator-run-${{ matrix.runner }}
           path: |
             build/ios-ci/screenshots/
             build/ios-ci/simulator-logs/
@@ -115,13 +159,13 @@ jobs:
           retention-days: 14
       # Last: the Release archive for devices without signing (Codemagic does the signed one).
       - name: Archive for devices without signing
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         timeout-minutes: 40
         run: iosApp/scripts/ci-archive-unsigned.sh
       - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.other.outputs.skip != 'true' }}
         with:
-          name: ios-archive-log
+          name: ios-archive-log-${{ matrix.runner }}
           path: build/ios-ci/xcodebuild-archive.log
           if-no-files-found: warn
           retention-days: 7
