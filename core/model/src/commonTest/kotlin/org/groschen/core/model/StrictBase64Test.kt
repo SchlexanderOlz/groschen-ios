@@ -1,4 +1,4 @@
-package org.groschen.core.barcode
+package org.groschen.core.model
 
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

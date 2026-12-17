@@ -8,6 +8,8 @@ import dev.whyoleg.cryptography.algorithms.SHA1
 import org.groschen.core.model.AuthLifecycleState
 import org.groschen.core.model.Redactor
 import org.groschen.core.model.SparCodeReadiness
+import org.groschen.core.model.StrictBase64
+import org.groschen.core.model.toJvmCompatibleUtf8
 
 class SparCodeCryptoException(rawMessage: String, cause: Throwable? = null) :
     RuntimeException(Redactor.redactText(rawMessage), cause)

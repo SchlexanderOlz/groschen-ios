@@ -1,4 +1,4 @@
-package org.groschen.core.barcode
+package org.groschen.core.model
 
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
@@ -9,7 +9,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
  * character are ignored instead of rejected. Throws [IllegalArgumentException] for anything else.
  */
 @OptIn(ExperimentalEncodingApi::class)
-internal object StrictBase64 {
+object StrictBase64 {
     private val decoder = Base64.Default.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL)
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"

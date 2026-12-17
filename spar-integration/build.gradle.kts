@@ -83,21 +83,33 @@ kotlin {
         }
     }
 
+    iosArm64()
+    iosSimulatorArm64()
+
     sourceSets {
-        androidMain {
+        commonMain {
             kotlin.srcDir(generateGroschenBuildConfig.flatMap { it.outputDir })
             dependencies {
                 api(project(":core:model"))
                 api(project(":core:barcode"))
 
-                implementation(libs.androidx.core.ktx)
-                implementation(libs.androidx.work.runtime.ktx)
-
-                implementation(libs.okhttp)
                 implementation(libs.kotlinx.coroutines.core)
-                implementation(libs.kotlinx.coroutines.android)
                 implementation(libs.kotlinx.serialization.json)
+                implementation(libs.kotlinx.atomicfu)
+                implementation(libs.cryptography.core)
+                implementation(libs.cryptography.provider.optimal)
             }
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.core.ktx)
+            implementation(libs.androidx.work.runtime.ktx)
+
+            implementation(libs.okhttp)
+            implementation(libs.kotlinx.coroutines.android)
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

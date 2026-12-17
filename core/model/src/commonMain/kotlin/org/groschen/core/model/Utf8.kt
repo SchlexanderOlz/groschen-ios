@@ -1,11 +1,11 @@
-package org.groschen.core.barcode
+package org.groschen.core.model
 
 /**
  * UTF-8 bytes of this string exactly as `String.toByteArray(Charsets.UTF_8)` produces them on the JVM,
  * where every unpaired surrogate becomes '?' (0x3F). Kotlin/Native would write U+FFFD instead, which would
  * change the SPAR-Code key (and so the code at the till) for secrets containing such characters.
  */
-internal fun String.toJvmCompatibleUtf8(): ByteArray {
+fun String.toJvmCompatibleUtf8(): ByteArray {
     val out = ByteArray(length * 3)
     var size = 0
     var i = 0

@@ -1,6 +1,7 @@
 package org.groschen.spar.config
 
 import org.groschen.core.model.Redactor
+import org.groschen.core.model.toJvmCompatibleUtf8
 import org.groschen.spar.GroschenBuildConfig
 
 /**
@@ -29,7 +30,7 @@ data class SparInteropConfig(
         get() = cdcApiKey.isNotBlank() && effectiveJwtApiKey.isNotBlank()
 
     val hasTotpCryptoConfigured: Boolean
-        get() = totpAesKeyUtf8.toByteArray(Charsets.UTF_8).size == 32 && totpPepperUtf8.length == 16
+        get() = totpAesKeyUtf8.toJvmCompatibleUtf8().size == 32 && totpPepperUtf8.length == 16
 
     override fun toString(): String =
         "SparInteropConfig(domain=$cdcApiDomain, " +

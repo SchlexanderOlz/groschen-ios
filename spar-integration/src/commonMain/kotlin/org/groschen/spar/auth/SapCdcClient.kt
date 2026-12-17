@@ -1,14 +1,15 @@
 package org.groschen.spar.auth
 
-import java.net.URI
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
-import java.security.SecureRandom
-import java.util.Base64
-import java.util.TreeMap
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.DelicateCryptographyApi
+import dev.whyoleg.cryptography.algorithms.HMAC
+import dev.whyoleg.cryptography.algorithms.SHA1
+import dev.whyoleg.cryptography.random.CryptographyRandom
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -20,15 +21,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.Redactor
+import org.groschen.core.model.StrictBase64
+import org.groschen.core.model.toJvmCompatibleUtf8
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
-import org.groschen.spar.http.awaitRawResponse
+import org.groschen.spar.http.UrlParts
 
 open class CdcException(
     rawMessage: String,
@@ -88,10 +87,9 @@ class SapCdcClient(
     private val configProvider: () -> SparInteropConfig,
     private val serverClock: ServerTimeClock,
     private val diagnostics: ResearchDiagnosticRecorder? = null,
-    private val transport: FormPostTransport = OkHttpFormPostTransport(),
+    private val transport: FormPostTransport,
     private val allowHttpSchemeForLocalTests: Boolean = false,
 ) {
-    private val secureRandom = SecureRandom()
     private val json = Json { ignoreUnknownKeys = true }
 
     @Volatile
@@ -339,8 +337,8 @@ class SapCdcClient(
         val cfg = requireNetworkAndKey()
         val effectiveApiKey = (apiKeyOverride?.takeIf { it.isNotBlank() } ?: cfg.cdcApiKey).trim()
         val endpointUrl = buildEndpointUrl(cfg, apiName)
-        val uri = URI.create(endpointUrl)
-        if (!allowHttpSchemeForLocalTests && !uri.scheme.equals("https", ignoreCase = true)) {
+        val endpointScheme = UrlParts.parse(endpointUrl).scheme
+        if (!allowHttpSchemeForLocalTests && endpointScheme != "https") {
             throw CdcConfigurationException("Only HTTPS endpoints are permitted for SAP CDC.")
         }
 
@@ -351,7 +349,7 @@ class SapCdcClient(
         reqParams["httpStatusCodes"] = "false"
         reqParams["format"] = "json"
         reqParams["apiKey"] = effectiveApiKey
-        reqParams["nonce"] = "${serverClock.nowEpochMillis()}_${secureRandom.nextInt(Int.MAX_VALUE)}"
+        reqParams["nonce"] = "${serverClock.nowEpochMillis()}_${CryptographyRandom.nextInt(Int.MAX_VALUE)}"
         gmid?.takeIf { it.isNotBlank() }?.let { reqParams["gmid"] = it }
         ucid?.takeIf { it.isNotBlank() }?.let { reqParams["ucid"] = it }
 
@@ -375,13 +373,13 @@ class SapCdcClient(
             "User-Agent" to "Groschen/0.1 (Independent Companion)",
         )
 
-        val startNs = System.nanoTime()
+        val startMark = TimeSource.Monotonic.markNow()
         val response = try {
             transport.executePost(endpointUrl, encodedBody, headers)
         } catch (exc: Exception) {
             // Cancelling the caller is not a network error: no diagnostics entry, no CdcException.
             if (exc is CancellationException) throw exc
-            val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+            val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
             diagnostics?.recordApiCall(
                 endpointKey = "cdc:$apiName",
                 httpMethod = "POST",
@@ -392,12 +390,12 @@ class SapCdcClient(
                 rawResponseJson = null,
                 dtoValidation = null,
                 authStatusSummary = if (shouldSign) "OAuth1 signed CDC call" else "Anonymous CDC call",
-                rawErrorDetail = exc.message ?: exc.javaClass.simpleName,
+                rawErrorDetail = exc.message ?: exc::class.simpleName.orEmpty(),
                 retryCount = retryDepth,
             )
             throw CdcException("Network error contacting SAP CDC ($apiName): ${exc.message}", cause = exc)
         }
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
 
         response.headers.entries.firstOrNull { it.key.equals("Date", ignoreCase = true) }?.value?.let {
             serverClock.syncFromHttpDateHeader(it)
@@ -501,18 +499,32 @@ class SapCdcClient(
          * Exact RFC-3986 encoding matching Gigya `UrlUtils.urlEncode` (`-`, `_`, `.`, `~` unescaped,
          * space encoded as `%20`, `+` as `%2B`, `*` as `%2A`).
          */
-        fun gigyaUrlEncode(value: String): String =
-            URLEncoder.encode(value, StandardCharsets.UTF_8.name())
-                .replace("+", "%20")
-                .replace("*", "%2A")
-                .replace("%7E", "~")
+        fun gigyaUrlEncode(value: String): String {
+            // The bytes the JVM would produce, with an unpaired surrogate as '?'.
+            val bytes = value.toJvmCompatibleUtf8()
+            val out = StringBuilder(bytes.size + 16)
+            for (b in bytes) {
+                val c = b.toInt() and 0xFF
+                if (c < 0x80 && isUnreserved(c.toChar())) {
+                    out.append(c.toChar())
+                } else {
+                    out.append('%').append(HEX[c shr 4]).append(HEX[c and 0x0F])
+                }
+            }
+            return out.toString()
+        }
+
+        private const val HEX = "0123456789ABCDEF"
+
+        private fun isUnreserved(c: Char) =
+            c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_' || c == '.' || c == '~'
 
         /**
          * Lexicographically sorted query string matching Gigya `TreeMap` + `UrlUtils.buildEncodedQuery`.
          */
         fun buildEncodedQuery(params: Map<String, String>): String {
-            val sorted = TreeMap(params)
-            return sorted.entries.joinToString("&") { (k, v) ->
+            // String order is by UTF-16 code unit, like TreeMap's.
+            return params.entries.sortedBy { it.key }.joinToString("&") { (k, v) ->
                 "$k=${gigyaUrlEncode(v)}"
             }
         }
@@ -521,51 +533,37 @@ class SapCdcClient(
          * SAP CDC mobile OAuth1 HMAC-SHA1 signature matching `SigUtils.getSignature`
          * (Android Base64 flags `URL_SAFE | NO_WRAP` = URL-safe alphabet retaining `=` padding).
          */
+        @OptIn(DelicateCryptographyApi::class, ExperimentalEncodingApi::class)
         fun computeOAuth1Signature(
             sessionSecretBase64: String,
             httpMethod: String,
             baseUrl: String,
             params: Map<String, String>,
         ): String {
-            val uri = URI.create(baseUrl)
-            val scheme = uri.scheme.lowercase()
-            val host = uri.host.lowercase()
-            val portPart = if (uri.port != -1 &&
-                !((scheme == "http" && uri.port == 80) || (scheme == "https" && uri.port == 443))
+            val url = UrlParts.parse(baseUrl)
+            val scheme = requireNotNull(url.scheme) { "URL without scheme: $baseUrl" }
+            val host = requireNotNull(url.host) { "URL without host: $baseUrl" }
+            val rawPath = requireNotNull(url.rawPath) { "URL without path: $baseUrl" }
+            val port = url.port
+            val portPart = if (port != null &&
+                !((scheme == "http" && port == 80) || (scheme == "https" && port == 443))
             ) {
-                ":${uri.port}"
+                ":$port"
             } else {
                 ""
             }
-            val normalizedUrl = "$scheme://$host$portPart${uri.rawPath}"
+            val normalizedUrl = "$scheme://$host$portPart$rawPath"
             val encodedQuery = buildEncodedQuery(params.filterKeys { it != "sig" })
             val baseString = "${httpMethod.uppercase()}&${gigyaUrlEncode(normalizedUrl)}&${gigyaUrlEncode(encodedQuery)}"
 
-            val keyBytes = Base64.getDecoder().decode(sessionSecretBase64.trim())
-            val mac = Mac.getInstance("HmacSHA1")
-            mac.init(SecretKeySpec(keyBytes, "HmacSHA1"))
-            val digest = mac.doFinal(baseString.toByteArray(StandardCharsets.UTF_8))
-            return Base64.getUrlEncoder().encodeToString(digest)
+            val keyBytes = StrictBase64.decode(sessionSecretBase64.trim())
+            require(keyBytes.isNotEmpty()) { "Empty key" }
+            val digest = CryptographyProvider.Default.get(HMAC)
+                .keyDecoder(SHA1)
+                .decodeFromByteArrayBlocking(HMAC.Key.Format.RAW, keyBytes)
+                .signatureGenerator()
+                .generateSignatureBlocking(baseString.toJvmCompatibleUtf8())
+            return Base64.UrlSafe.encode(digest)
         }
-    }
-}
-
-class OkHttpFormPostTransport(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
-        .build(),
-) : FormPostTransport {
-    private val formMediaType = "application/x-www-form-urlencoded; charset=utf-8".toMediaType()
-
-    override suspend fun executePost(url: String, formEncodedBody: String, headers: Map<String, String>): RawHttpResponse {
-        val builder = Request.Builder()
-            .url(url)
-            .post(formEncodedBody.toRequestBody(formMediaType))
-        headers.forEach { (k, v) -> builder.header(k, v) }
-
-        return client.newCall(builder.build()).awaitRawResponse()
     }
 }

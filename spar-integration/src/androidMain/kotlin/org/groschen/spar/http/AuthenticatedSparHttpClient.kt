@@ -1,6 +1,5 @@
 package org.groschen.spar.http
 
-import java.net.URI
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -211,15 +210,19 @@ class AuthenticatedSparHttpClient(
     }
 
     private fun validateUrlPolicy(fullUrl: String) {
-        val uri = URI.create(fullUrl)
-        val scheme = uri.scheme?.lowercase().orEmpty()
+        val url = UrlParts.parse(fullUrl)
+        val scheme = url.scheme.orEmpty()
         if (!allowHttpSchemeForLocalTests && scheme != "https") {
             throw SparPolicyException("Only HTTPS URLs are permitted (got scheme '$scheme').")
         }
-        val host = uri.host?.lowercase().orEmpty()
+        val host = url.host.orEmpty()
         val normalizedAllowlist = allowedHosts.map { it.lowercase() }.toSet()
         if (host.isEmpty() || host !in normalizedAllowlist) {
             throw SparPolicyException("Host '$host' is not in allowedHosts=$normalizedAllowlist.")
+        }
+        // No SPAR URL carries credentials; `https://allowed.host@...` style URLs are how allowlists get fooled.
+        if (url.userInfo != null) {
+            throw SparPolicyException("URLs with user info are not permitted.")
         }
     }
 

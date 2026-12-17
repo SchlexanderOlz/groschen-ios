@@ -1,7 +1,12 @@
 package org.groschen.spar.diagnostics
 
-import java.time.Instant
-import java.util.UUID
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,11 +25,12 @@ import org.groschen.core.model.ResearchApiLogEntry
  * Computes structural response diffs across successive calls to the same endpoint key while
  * scrubbing all tokens, secrets, passwords, AUIDs, and CDC UIDs prior to retention.
  */
+@OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 class ResearchDiagnosticRecorder(
     private val maxEntries: Int = 150,
-    private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
+    private val clockEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
-    private val lock = Any()
+    private val lock = SynchronizedObject()
     private val json = Json { prettyPrint = false; ignoreUnknownKeys = true }
     private val previousSanitizedPayloads = mutableMapOf<String, JsonElement>()
     private val _entries = MutableStateFlow<List<ResearchApiLogEntry>>(emptyList())
@@ -72,9 +78,9 @@ class ResearchDiagnosticRecorder(
             }
 
             val entry = ResearchApiLogEntry(
-                logId = UUID.randomUUID().toString(),
+                logId = Uuid.random().toString(),
                 timestampEpochMs = nowMs,
-                timestampIsoUtc = Instant.ofEpochMilli(nowMs).toString(),
+                timestampIsoUtc = Instant.fromEpochMilliseconds(nowMs).toString(),
                 httpMethod = httpMethod.uppercase(),
                 redactedEndpointUrl = redactedUrl,
                 endpointKey = endpointKey,

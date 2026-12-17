@@ -1,4 +1,4 @@
-package org.groschen.core.barcode
+package org.groschen.core.model
 
 import java.util.Base64
 import kotlin.random.Random
