@@ -1,5 +1,6 @@
 package org.groschen.app.ui.components
 
+import kotlin.math.abs
 import org.groschen.core.model.AccountMode
 import org.groschen.core.model.AuthLifecycleState
 import org.groschen.core.model.BenefitCategory
@@ -64,8 +65,16 @@ fun PromotionChangeKind.toDisplayLabel(): String = when (this) {
 fun formatEuroCents(cents: Long, currency: String = EuroAmount.DEFAULT_CURRENCY): String =
     EuroAmount(cents, currency).formatAustrian()
 
-fun formatCentsForInput(cents: Long): String =
-    "%.2f".format(cents / 100.0).replace('.', ',')
+/**
+ * An amount for a text field: euros, a comma, two digits of cents (`123456` becomes `1234,56`, `-5` becomes `-0,05`).
+ * Integer arithmetic only, so the result does not depend on the platform's number formatting or on floating point.
+ */
+fun formatCentsForInput(cents: Long): String {
+    val euros = abs(cents / 100L)
+    val restCents = abs(cents % 100L)
+    val sign = if (cents < 0L) "-" else ""
+    return "$sign$euros,${restCents.toString().padStart(2, '0')}"
+}
 
 fun formatIsoDateTime(iso: String): String =
     ViennaTime.parseIsoToInstantOrNull(iso)
