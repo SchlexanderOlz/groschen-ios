@@ -81,3 +81,47 @@ jobs:
           name: ios-test-reports
           path: "**/build/reports/tests/"
           retention-days: 7
+
+      # From here on every step runs even if a test module failed (not when the run was cancelled),
+      # so that one run shows everything. Each step has its own time limit.
+      - name: Install XcodeGen and generate the Xcode project
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen --version
+          cd iosApp
+          xcodegen generate
+          ls -d Groschen.xcodeproj Groschen/Info.plist
+          plutil -lint Groschen/Info.plist Groschen/PrivacyInfo.xcprivacy
+      - name: Build the app for the simulator (debug, ad-hoc signature)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: iosApp/scripts/ci-build-simulator.sh
+      - name: Launch on the simulator (start, SPAR-Code, savings, settings)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: iosApp/scripts/ci-simulator-run.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-simulator-run
+          path: |
+            build/ios-ci/screenshots/
+            build/ios-ci/simulator-logs/
+            build/ios-ci/xcodebuild-simulator.log
+          if-no-files-found: warn
+          retention-days: 14
+      # Last: the Release archive for devices without signing (Codemagic does the signed one).
+      - name: Archive for devices without signing
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: iosApp/scripts/ci-archive-unsigned.sh
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-archive-log
+          path: build/ios-ci/xcodebuild-archive.log
+          if-no-files-found: warn
+          retention-days: 7

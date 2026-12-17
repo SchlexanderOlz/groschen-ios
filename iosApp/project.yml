@@ -1,0 +1,95 @@
+# XcodeGen spec for the Groschen iOS app. Generate with:  cd iosApp && xcodegen generate
+# The generated Groschen.xcodeproj and Groschen/Info.plist are not tracked (see .gitignore).
+name: Groschen
+
+options:
+  bundleIdPrefix: dev.rayrodbay
+  developmentLanguage: de
+  deploymentTarget:
+    iOS: "16.0" # Compose Multiplatform 1.13.0 supports iOS 14 and later
+
+settings:
+  base:
+    # The one place that names the bundle id. scripts/check-bundle-id.sh reads it from here.
+    PRODUCT_BUNDLE_IDENTIFIER: dev.rayrodbay.groschen
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1" # iPhone only
+    # The pre-build script starts Gradle, which a sandboxed script phase may not do
+    # (Kotlin Multiplatform docs, "direct integration").
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+  configs:
+    Debug:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+
+targets:
+  Groschen:
+    type: application
+    platform: iOS
+    sources:
+      - path: Groschen
+        excludes:
+          - Info.plist # generated below
+    settings:
+      base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Static framework GroschenShared, built by the pre-build script below.
+        # The bundled SQLite driver compiles SQLite into the framework, so no -lsqlite3 is needed
+        # (that flag is for the system-SQLite driver).
+        FRAMEWORK_SEARCH_PATHS:
+          - $(inherited)
+          - $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+    info:
+      path: Groschen/Info.plist
+      properties:
+        CFBundleDisplayName: Groschen
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        # Compose Multiplatform crashes at start without this key (high refresh rates).
+        CADisableMinimumFrameDurationOnPhone: true
+        # false: the app uses only standard algorithms (AES-GCM, TLS) from the system for
+        # authentication with SPAR and for local data. No proprietary or non-standard
+        # encryption, so no export documentation is needed.
+        ITSAppUsesNonExemptEncryption: false
+        # No NSAppTransportSecurity: no exceptions.
+    preBuildScripts:
+      - name: Check bundle id
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          "$SRCROOT/scripts/check-bundle-id.sh" "$PRODUCT_BUNDLE_IDENTIFIER"
+      - name: Build Kotlin framework (GroschenShared)
+        shell: /bin/bash
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          if [ "YES" = "$OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED" ]; then
+              echo "Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \"YES\""
+              exit 0
+          fi
+          # Xcode does not pass JAVA_HOME on from the shell it was started in on every machine.
+          if [ -z "$JAVA_HOME" ] && [ -x /usr/libexec/java_home ]; then
+              JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || /usr/libexec/java_home)"
+              export JAVA_HOME
+          fi
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode --console=plain
+
+schemes:
+  Groschen:
+    build:
+      targets:
+        Groschen: all
+    run:
+      config: Debug
+    archive:
+      config: Release
