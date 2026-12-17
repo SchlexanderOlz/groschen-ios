@@ -1,9 +1,9 @@
 package org.groschen.core.ledger
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
-import com.google.common.truth.Truth.assertThat
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.groschen.core.ledger.db.GroschenLedgerDatabase
@@ -12,34 +12,26 @@ import org.groschen.core.model.BenefitCategory
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.ViennaTime
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(LedgerTestRunner::class)
 class RoomLedgerPersistenceTest {
 
     private lateinit var db: GroschenLedgerDatabase
     private lateinit var repo: PersonalSavingsLedgerRepository
 
-    @Before
+    @BeforeTest
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, GroschenLedgerDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        db = createInMemoryLedgerDatabase()
         repo = PersonalSavingsLedgerRepository(RoomLedgerStore(db))
     }
 
-    @After
+    @AfterTest
     fun tearDown() {
         db.close()
     }
 
     @Test
-    fun `room ledger persists entries, receipts, and identity history across identity resets`() = runTest {
+    fun `room ledger persists entries and receipts and identity history across identity resets`() = runTest {
         val t1 = ViennaTime.parseIsoToInstantOrNull("2026-12-08T09:00:00Z")!!.toEpochMilliseconds()
         val t2 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T15:30:00Z")!!.toEpochMilliseconds()
 
@@ -109,25 +101,25 @@ class RoomLedgerPersistenceTest {
 
         // Continuous lifetime total spans BOTH identities!
         val summary = repo.snapshotSummary.first()
-        assertThat(summary.lifetimeTotalCents).isEqualTo(1220L)
-        assertThat(summary.activeEntriesCount).isEqualTo(3)
+        assertEquals(1220L, summary.lifetimeTotalCents)
+        assertEquals(3, summary.activeEntriesCount)
 
         val enrichedHistory = repo.enrichedIdentityHistory.first()
-        assertThat(enrichedHistory).hasSize(2)
+        assertEquals(2, enrichedHistory.size)
         val oldHist = enrichedHistory.first { it.localIdentityId == "id-old" }
-        assertThat(oldHist.status).isEqualTo(IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET)
-        assertThat(oldHist.associatedSavingsCents).isEqualTo(1000L)
-        assertThat(oldHist.importedReceiptCount).isEqualTo(1)
+        assertEquals(IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET, oldHist.status)
+        assertEquals(1000L, oldHist.associatedSavingsCents)
+        assertEquals(1, oldHist.importedReceiptCount)
 
         val newHist = enrichedHistory.first { it.localIdentityId == "id-new" }
-        assertThat(newHist.status).isEqualTo(IdentityArchiveStatus.ACTIVE)
-        assertThat(newHist.associatedSavingsCents).isEqualTo(220L)
+        assertEquals(IdentityArchiveStatus.ACTIVE, newHist.status)
+        assertEquals(220L, newHist.associatedSavingsCents)
 
         // Transactional backup export + re-import into Room is idempotent
         val json = repo.exportBackupJson()
         val reimport = repo.importBackupJson(json)
-        assertThat(reimport.importedEntriesCount).isEqualTo(0)
-        assertThat(reimport.skippedDuplicateEntriesCount).isEqualTo(3)
-        assertThat(repo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(1220L)
+        assertEquals(0, reimport.importedEntriesCount)
+        assertEquals(3, reimport.skippedDuplicateEntriesCount)
+        assertEquals(1220L, repo.snapshotSummary.first().lifetimeTotalCents)
     }
 }

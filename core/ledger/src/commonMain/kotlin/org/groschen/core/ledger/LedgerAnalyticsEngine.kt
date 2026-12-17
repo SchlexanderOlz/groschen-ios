@@ -1,7 +1,7 @@
 package org.groschen.core.ledger
 
-import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.algorithms.SHA256
 import kotlinx.datetime.number
 import org.groschen.core.model.ArchivedReceiptRecord
 import org.groschen.core.model.BenefitCategory
@@ -53,9 +53,8 @@ object LedgerAnalyticsEngine {
             (grossTotalCents ?: -1L).toString(),
             (extractedSavingsCents ?: -1L).toString(),
         ).joinToString("|")
-        val bytes = MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(StandardCharsets.UTF_8))
-        return bytes.take(16).joinToString("") { "%02x".format(it) }
+        val bytes = CryptographyProvider.Default.get(SHA256).hasher().hashBlocking(canonical.encodeToByteArray())
+        return bytes.take(16).joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
     }
 
     /**

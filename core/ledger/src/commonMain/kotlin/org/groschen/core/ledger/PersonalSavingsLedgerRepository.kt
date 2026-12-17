@@ -1,7 +1,10 @@
 package org.groschen.core.ledger
 
-import androidx.room.withTransaction
-import java.util.UUID
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import kotlin.time.Clock
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -118,7 +121,7 @@ class RoomLedgerStore(
 
     override suspend fun <T> runInTransaction(block: suspend () -> T): T =
         if (database != null) {
-            database.withTransaction { block() }
+            database.useWriterConnection { transactor -> transactor.immediateTransaction { block() } }
         } else {
             block()
         }
@@ -204,9 +207,10 @@ class InMemoryLedgerStore : LedgerPersistenceStore {
  * Completely independent of `:spar-integration` and survives logouts, credential resets,
  * account switches, and offline operation.
  */
+@OptIn(ExperimentalUuidApi::class)
 class PersonalSavingsLedgerRepository(
     private val store: LedgerPersistenceStore,
-    private val clockEpochMs: () -> Long = { System.currentTimeMillis() },
+    private val clockEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val backupJson = Json {
         prettyPrint = true
@@ -248,7 +252,7 @@ class PersonalSavingsLedgerRepository(
         require(amountCents > 0L) { "Savings amount must be greater than zero cents (use corrections for adjustments)." }
         val nowMs = clockEpochMs()
         val entry = SavingsLedgerEntry(
-            entryId = UUID.randomUUID().toString(),
+            entryId = Uuid.random().toString(),
             amountCents = amountCents,
             currency = currency,
             transactionDateEpochMs = transactionDateEpochMs,
@@ -260,7 +264,7 @@ class PersonalSavingsLedgerRepository(
             associatedIdentityFingerprint = associatedIdentityFingerprint,
             shoppingTripId = shoppingTripId?.takeIf { it.isNotBlank() }
                 ?: receiptReference?.takeIf { it.isNotBlank() }?.let { "bon:$it" }
-                ?: "trip:${UUID.randomUUID()}",
+                ?: "trip:${Uuid.random()}",
             storeLabel = storeLabel?.trim()?.takeIf { it.isNotEmpty() },
             receiptReference = receiptReference?.trim()?.takeIf { it.isNotEmpty() },
             benefitCategory = benefitCategory,
@@ -294,7 +298,7 @@ class PersonalSavingsLedgerRepository(
         require(deltaCents != 0L) { "Neuer Betrag entspricht bereits dem aktuellen effektiven Wert." }
 
         val correction = SavingsLedgerEntry(
-            entryId = UUID.randomUUID().toString(),
+            entryId = Uuid.random().toString(),
             amountCents = deltaCents,
             currency = baseEntry.currency,
             transactionDateEpochMs = baseEntry.transactionDateEpochMs,
@@ -340,7 +344,7 @@ class PersonalSavingsLedgerRepository(
     ): SavingsLedgerEntry? {
         require(amountCents > 0L) { "Server-confirmed savings amount must be greater than zero cents." }
         val entry = SavingsLedgerEntry(
-            entryId = deterministicEntryId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+            entryId = deterministicEntryId?.takeIf { it.isNotBlank() } ?: Uuid.random().toString(),
             amountCents = amountCents,
             currency = currency.uppercase(),
             transactionDateEpochMs = transactionDateEpochMs,
@@ -352,7 +356,7 @@ class PersonalSavingsLedgerRepository(
             associatedIdentityFingerprint = associatedIdentityFingerprint,
             shoppingTripId = shoppingTripId?.takeIf { it.isNotBlank() }
                 ?: receiptReference?.takeIf { it.isNotBlank() }?.let { "bon:$it" }
-                ?: "trip:${UUID.randomUUID()}",
+                ?: "trip:${Uuid.random()}",
             storeLabel = storeLabel?.trim()?.takeIf { it.isNotEmpty() },
             receiptReference = receiptReference?.trim()?.takeIf { it.isNotEmpty() },
             benefitCategory = benefitCategory,
@@ -401,7 +405,7 @@ class PersonalSavingsLedgerRepository(
             )
             store.upsertReceipt(updated)
             val entry = SavingsLedgerEntry(
-                entryId = UUID.randomUUID().toString(),
+                entryId = Uuid.random().toString(),
                 amountCents = confirmedSavingsCents,
                 currency = receipt.currency,
                 transactionDateEpochMs = receipt.transactionDateEpochMs,
@@ -479,7 +483,7 @@ class PersonalSavingsLedgerRepository(
                 c.serverConfirmedSavingsCents != null &&
                 c.serverConfirmedSavingsCents > 0L
 
-            val localId = UUID.randomUUID().toString()
+            val localId = Uuid.random().toString()
             val archived = ArchivedReceiptRecord(
                 localReceiptId = localId,
                 receiptReference = c.receiptReference,
@@ -510,7 +514,7 @@ class PersonalSavingsLedgerRepository(
                 uniqueCount += 1
                 if (shouldAutoImport) {
                     val ledgerEntry = SavingsLedgerEntry(
-                        entryId = UUID.randomUUID().toString(),
+                        entryId = Uuid.random().toString(),
                         amountCents = c.serverConfirmedSavingsCents!!,
                         transactionDateEpochMs = c.transactionDateEpochMs,
                         recordedAtEpochMs = nowMs,
@@ -562,7 +566,7 @@ class PersonalSavingsLedgerRepository(
 
         if (!receipt.importedToLedger && savingsCents != null && savingsCents > 0L) {
             val entry = SavingsLedgerEntry(
-                entryId = UUID.randomUUID().toString(),
+                entryId = Uuid.random().toString(),
                 amountCents = savingsCents,
                 currency = receipt.currency,
                 transactionDateEpochMs = receipt.transactionDateEpochMs,

@@ -1,8 +1,7 @@
 package org.groschen.core.ledger
 
-import android.content.Context
-import androidx.room.Room
-import androidx.test.core.app.ApplicationProvider
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -10,7 +9,9 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -22,10 +23,6 @@ import org.groschen.core.model.AccountMode
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.SavingsLedgerEntry
-import org.junit.After
-import org.junit.Before
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
 
 /** Delegates to the real DAO but throws on the n-th entry insert or on a receipt/identity wipe. */
 private class FailingDao(
@@ -53,20 +50,17 @@ private data class Snapshot(
     val identities: List<IdentityHistoryRecord>,
 )
 
-@RunWith(RobolectricTestRunner::class)
+@RunWith(LedgerTestRunner::class)
 class RoomLedgerTransactionTest {
 
     private lateinit var db: GroschenLedgerDatabase
 
-    @Before
+    @BeforeTest
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        db = Room.inMemoryDatabaseBuilder(context, GroschenLedgerDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
+        db = createInMemoryLedgerDatabase()
     }
 
-    @After
+    @AfterTest
     fun tearDown() {
         db.close()
     }
@@ -152,27 +146,26 @@ class RoomLedgerTransactionTest {
         seedExisting(repo)
 
         withContext(Dispatchers.Default) {
-            val entrySizes = mutableListOf<Int>()
-            val receiptSizes = mutableListOf<Int>()
-            val identitySizes = mutableListOf<Int>()
+            val entrySizes = MutableStateFlow<List<Int>>(emptyList())
+            val receiptSizes = MutableStateFlow<List<Int>>(emptyList())
+            val identitySizes = MutableStateFlow<List<Int>>(emptyList())
             val jobs = listOf(
-                launch { store.observeEntries().collect { synchronized(entrySizes) { entrySizes += it.size } } },
-                launch { store.observeReceipts().collect { synchronized(receiptSizes) { receiptSizes += it.size } } },
-                launch { store.observeIdentityHistory().collect { synchronized(identitySizes) { identitySizes += it.size } } },
+                launch { store.observeEntries().collect { list -> entrySizes.update { it + list.size } } },
+                launch { store.observeReceipts().collect { list -> receiptSizes.update { it + list.size } } },
+                launch { store.observeIdentityHistory().collect { list -> identitySizes.update { it + list.size } } },
             )
             withTimeout(10_000) {
-                while (synchronized(entrySizes) { entrySizes.isEmpty() } ||
-                    synchronized(receiptSizes) { receiptSizes.isEmpty() } ||
-                    synchronized(identitySizes) { identitySizes.isEmpty() }
-                ) kotlinx.coroutines.yield()
+                entrySizes.first { it.isNotEmpty() }
+                receiptSizes.first { it.isNotEmpty() }
+                identitySizes.first { it.isNotEmpty() }
             }
             assertFailsWith<IllegalStateException> { repo.importBackupJson(json) }
             // Give the invalidation tracker a chance to re-emit if anything had been committed.
             kotlinx.coroutines.delay(500)
             jobs.forEach { it.cancel() }
-            assertEquals(setOf(1), synchronized(entrySizes) { entrySizes.toSet() })
-            assertEquals(setOf(1), synchronized(receiptSizes) { receiptSizes.toSet() })
-            assertEquals(setOf(1), synchronized(identitySizes) { identitySizes.toSet() })
+            assertEquals(setOf(1), entrySizes.value.toSet())
+            assertEquals(setOf(1), receiptSizes.value.toSet())
+            assertEquals(setOf(1), identitySizes.value.toSet())
         }
     }
 

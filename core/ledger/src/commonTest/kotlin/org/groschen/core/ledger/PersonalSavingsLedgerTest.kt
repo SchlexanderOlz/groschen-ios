@@ -1,6 +1,12 @@
 package org.groschen.core.ledger
 
-import com.google.common.truth.Truth.assertThat
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.groschen.core.model.AccountMode
@@ -11,13 +17,11 @@ import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.SavingsEntryKind
 import org.groschen.core.model.SavingsVerificationLevel
 import org.groschen.core.model.ViennaTime
-import org.junit.Assert.assertThrows
-import org.junit.Test
 
 class PersonalSavingsLedgerTest {
 
     @Test
-    fun `integer-cent calculations, traceable corrections, reversals, and all analytics dimensions reconcile identically`() = runTest {
+    fun `integer-cent calculations and traceable corrections and reversals and all analytics dimensions reconcile identically`() = runTest {
         var nowMs = ViennaTime.parseIsoToInstantOrNull("2026-12-10T10:00:00Z")!!.toEpochMilliseconds()
         val repo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { nowMs })
 
@@ -44,7 +48,7 @@ class PersonalSavingsLedgerTest {
             associatedIdentityFingerprint = "ID-AAAA1111",
             deterministicEntryId = "server-voucher-1",
         )
-        assertThat(e2).isNotNull()
+        assertNotNull(e2)
 
         // Idempotent duplicate server-confirmed insert must not double-count
         val duplicateServer = repo.recordServerConfirmedSavings(
@@ -54,7 +58,7 @@ class PersonalSavingsLedgerTest {
             sourceDescription = "SPAR Gutschein",
             deterministicEntryId = "server-voucher-1",
         )
-        assertThat(duplicateServer).isNull()
+        assertNull(duplicateServer)
 
         // Traceable correction on e1: 425 -> 350 cents (-75 delta), preserving original entry
         nowMs += 60_000L
@@ -63,9 +67,9 @@ class PersonalSavingsLedgerTest {
             newEffectiveAmountCents = 350L,
             reasonNotes = "Kassenbon zeigte 3,50 EUR statt 4,25 EUR",
         )
-        assertThat(corr.entryKind).isEqualTo(SavingsEntryKind.TRACEABLE_CORRECTION)
-        assertThat(corr.amountCents).isEqualTo(-75L)
-        assertThat(corr.correctsEntryId).isEqualTo(e1.entryId)
+        assertEquals(SavingsEntryKind.TRACEABLE_CORRECTION, corr.entryKind)
+        assertEquals(-75L, corr.amountCents)
+        assertEquals(e1.entryId, corr.correctsEntryId)
 
         // Add a third entry and then reverse it cleanly (preserving history)
         val e3 = repo.recordManualSavings(
@@ -75,39 +79,39 @@ class PersonalSavingsLedgerTest {
             storeLabel = "SPAR Graz",
         )
         val reversal = repo.recordReversal(e3.entryId, "Artikel retourniert")
-        assertThat(reversal.amountCents).isEqualTo(-300L)
+        assertEquals(-300L, reversal.amountCents)
 
         val entries = repo.entries.first()
-        assertThat(entries).hasSize(5) // 3 base records + 2 traceable corrections, zero overwritten
-        assertThat(LedgerAnalyticsEngine.effectiveAmountCentsForEntry(e1.entryId, entries)).isEqualTo(350L)
-        assertThat(LedgerAnalyticsEngine.effectiveAmountCentsForEntry(e3.entryId, entries)).isEqualTo(0L)
+        assertEquals(5, entries.size) // 3 base records + 2 traceable corrections, zero overwritten
+        assertEquals(350L, LedgerAnalyticsEngine.effectiveAmountCentsForEntry(e1.entryId, entries))
+        assertEquals(0L, LedgerAnalyticsEngine.effectiveAmountCentsForEntry(e3.entryId, entries))
 
         val summary = repo.snapshotSummary.first()
         val expectedLifetime = 350L + 199L // 549 cents
-        assertThat(summary.lifetimeTotalCents).isEqualTo(expectedLifetime)
-        assertThat(summary.activeEntriesCount).isEqualTo(3)
-        assertThat(summary.correctionEntriesCount).isEqualTo(2)
-        assertThat(summary.distinctTripsCount).isEqualTo(2)
+        assertEquals(expectedLifetime, summary.lifetimeTotalCents)
+        assertEquals(3, summary.activeEntriesCount)
+        assertEquals(2, summary.correctionEntriesCount)
+        assertEquals(2, summary.distinctTripsCount)
 
         // Every rollup dimension must reconcile identically to lifetimeTotalCents
-        assertThat(summary.monthlyStats.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
-        assertThat(summary.yearlyStats.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
-        assertThat(summary.categoryStats.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
-        assertThat(summary.promotionStats.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
-        assertThat(summary.sourceStats.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
-        assertThat(summary.recentTrips.sumOf { it.totalSavingsCents }).isEqualTo(expectedLifetime)
+        assertEquals(expectedLifetime, summary.monthlyStats.sumOf { it.totalSavingsCents })
+        assertEquals(expectedLifetime, summary.yearlyStats.sumOf { it.totalSavingsCents })
+        assertEquals(expectedLifetime, summary.categoryStats.sumOf { it.totalSavingsCents })
+        assertEquals(expectedLifetime, summary.promotionStats.sumOf { it.totalSavingsCents })
+        assertEquals(expectedLifetime, summary.sourceStats.sumOf { it.totalSavingsCents })
+        assertEquals(expectedLifetime, summary.recentTrips.sumOf { it.totalSavingsCents })
 
         // Verify per-promotion breakdown
         val jokerPromo = summary.promotionStats.first { it.promotionKey == "promo:joker-25" }
-        assertThat(jokerPromo.totalSavingsCents).isEqualTo(350L)
+        assertEquals(350L, jokerPromo.totalSavingsCents)
         val voucherPromo = summary.promotionStats.first { it.promotionKey == "promo:voucher-coffee" }
-        assertThat(voucherPromo.totalSavingsCents).isEqualTo(199L)
+        assertEquals(199L, voucherPromo.totalSavingsCents)
 
         // Verify per-source breakdown
         val serverStat = summary.sourceStats.first { it.verificationLevel == SavingsVerificationLevel.SERVER_CONFIRMED }
         val manualStat = summary.sourceStats.first { it.verificationLevel == SavingsVerificationLevel.MANUALLY_ENTERED }
-        assertThat(serverStat.totalSavingsCents).isEqualTo(199L)
-        assertThat(manualStat.totalSavingsCents).isEqualTo(350L)
+        assertEquals(199L, serverStat.totalSavingsCents)
+        assertEquals(350L, manualStat.totalSavingsCents)
     }
 
     @Test
@@ -123,15 +127,15 @@ class PersonalSavingsLedgerTest {
         repo.recordManualSavings(amountCents = 250L, transactionDateEpochMs = janViennaMs)
 
         val summary = repo.snapshotSummary.first()
-        assertThat(summary.yearlyStats).hasSize(2)
-        assertThat(summary.yearlyStats.first { it.year == 2027 }.totalSavingsCents).isEqualTo(250L)
-        assertThat(summary.yearlyStats.first { it.year == 2026 }.totalSavingsCents).isEqualTo(150L)
-        assertThat(summary.monthlyStats.first { it.year == 2027 && it.month == 1 }.totalSavingsCents).isEqualTo(250L)
-        assertThat(summary.monthlyStats.first { it.year == 2026 && it.month == 12 }.totalSavingsCents).isEqualTo(150L)
+        assertEquals(2, summary.yearlyStats.size)
+        assertEquals(250L, summary.yearlyStats.first { it.year == 2027 }.totalSavingsCents)
+        assertEquals(150L, summary.yearlyStats.first { it.year == 2026 }.totalSavingsCents)
+        assertEquals(250L, summary.monthlyStats.first { it.year == 2027 && it.month == 1 }.totalSavingsCents)
+        assertEquals(150L, summary.monthlyStats.first { it.year == 2026 && it.month == 12 }.totalSavingsCents)
     }
 
     @Test
-    fun `receipt ingestion deduplicates idempotently, flags close duplicates without discarding, and supports distinct confirmation`() = runTest {
+    fun `receipt ingestion deduplicates idempotently and flags close duplicates without discarding and supports distinct confirmation`() = runTest {
         val t0 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T14:00:00Z")!!.toEpochMilliseconds()
         val repo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { t0 })
 
@@ -147,16 +151,16 @@ class PersonalSavingsLedgerTest {
             redactedPayloadJson = """{"bonId":"BON-2026-001"}""",
         )
         val report1 = repo.ingestReceipts(listOf(firstBon))
-        assertThat(report1.archivedUniqueCount).isEqualTo(1)
-        assertThat(report1.autoImportedSavingsCount).isEqualTo(1)
-        assertThat(report1.flaggedDuplicateCount).isEqualTo(0)
+        assertEquals(1, report1.archivedUniqueCount)
+        assertEquals(1, report1.autoImportedSavingsCount)
+        assertEquals(0, report1.flaggedDuplicateCount)
 
         // 2. Exact same server receipt re-fetched -> completely idempotent, zero new rows
         val reportReFetch = repo.ingestReceipts(listOf(firstBon))
-        assertThat(reportReFetch.archivedUniqueCount).isEqualTo(0)
-        assertThat(reportReFetch.autoImportedSavingsCount).isEqualTo(0)
-        assertThat(repo.receipts.first()).hasSize(1)
-        assertThat(repo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(410L)
+        assertEquals(0, reportReFetch.archivedUniqueCount)
+        assertEquals(0, reportReFetch.autoImportedSavingsCount)
+        assertEquals(1, repo.receipts.first().size)
+        assertEquals(410L, repo.snapshotSummary.first().lifetimeTotalCents)
 
         // 3. Two distinct purchases on the same day with identical amount >2 min apart (no stable ref) -> BOTH unique!
         val buyA = IncomingReceiptCandidate(
@@ -174,8 +178,8 @@ class PersonalSavingsLedgerTest {
             redactedPayloadJson = """{"note":"buyB"}""",
         )
         val distinctReport = repo.ingestReceipts(listOf(buyA, buyB))
-        assertThat(distinctReport.archivedUniqueCount).isEqualTo(2)
-        assertThat(distinctReport.flaggedDuplicateCount).isEqualTo(0)
+        assertEquals(2, distinctReport.archivedUniqueCount)
+        assertEquals(0, distinctReport.flaggedDuplicateCount)
 
         // 4. Very close identical purchase (within 90s) without ref -> flagged (NOT discarded, NOT double-counted)
         val closeSuspect = buyB.copy(
@@ -183,19 +187,19 @@ class PersonalSavingsLedgerTest {
             redactedPayloadJson = """{"note":"suspect"}""",
         )
         val suspectReport = repo.ingestReceipts(listOf(closeSuspect))
-        assertThat(suspectReport.flaggedDuplicateCount).isEqualTo(1)
-        assertThat(suspectReport.autoImportedSavingsCount).isEqualTo(0)
-        assertThat(repo.snapshotSummary.first().flaggedDuplicateReceiptsCount).isEqualTo(1)
-        assertThat(repo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(410L + 100L + 100L)
+        assertEquals(1, suspectReport.flaggedDuplicateCount)
+        assertEquals(0, suspectReport.autoImportedSavingsCount)
+        assertEquals(1, repo.snapshotSummary.first().flaggedDuplicateReceiptsCount)
+        assertEquals(410L + 100L + 100L, repo.snapshotSummary.first().lifetimeTotalCents)
 
         // User explicitly confirms it WAS a distinct purchase -> now imported to ledger
         val flagged = repo.receipts.first().first {
             it.duplicateStatus == DuplicateDetectionStatus.FLAGGED_POTENTIAL_DUPLICATE
         }
         val confirmedEntry = repo.confirmFlaggedReceiptAsDistinctPurchase(flagged.localReceiptId)
-        assertThat(confirmedEntry).isNotNull()
-        assertThat(repo.snapshotSummary.first().flaggedDuplicateReceiptsCount).isEqualTo(0)
-        assertThat(repo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(410L + 100L + 100L + 100L)
+        assertNotNull(confirmedEntry)
+        assertEquals(0, repo.snapshotSummary.first().flaggedDuplicateReceiptsCount)
+        assertEquals(410L + 100L + 100L + 100L, repo.snapshotSummary.first().lifetimeTotalCents)
 
         // 5. Receipt with NO server discount field -> archived awaiting review (zero invented savings), then manually imported
         val noSavingsBon = IncomingReceiptCandidate(
@@ -209,18 +213,18 @@ class PersonalSavingsLedgerTest {
             redactedPayloadJson = """{"bonId":"BON-2026-009"}""",
         )
         val noSavingsReport = repo.ingestReceipts(listOf(noSavingsBon))
-        assertThat(noSavingsReport.awaitingManualReviewCount).isEqualTo(1)
-        assertThat(noSavingsReport.autoImportedSavingsCount).isEqualTo(0)
+        assertEquals(1, noSavingsReport.awaitingManualReviewCount)
+        assertEquals(0, noSavingsReport.autoImportedSavingsCount)
 
         val archivedNoSavings = repo.receipts.first().first { it.receiptReference == "BON-2026-009" }
-        assertThat(archivedNoSavings.importedToLedger).isFalse()
+        assertFalse(archivedNoSavings.importedToLedger)
         repo.importSavingsFromArchivedReceipt(
             localReceiptId = archivedNoSavings.localReceiptId,
             confirmedSavingsCents = 280L,
             benefitCategory = BenefitCategory.JOKER,
             associatedPromotionTitle = "-25% Joker",
         )
-        assertThat(repo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(990L)
+        assertEquals(990L, repo.snapshotSummary.first().lifetimeTotalCents)
     }
 
     @Test
@@ -262,31 +266,29 @@ class PersonalSavingsLedgerTest {
         )
 
         val exportedJson = sourceRepo.exportBackupJson()
-        assertThat(exportedJson).contains("\"schemaVersion\": 1")
+        assertTrue(exportedJson.contains("\"schemaVersion\": 1"))
 
         // Restore into a fresh repository
         val restoredRepo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { nowMs })
         val firstImport = restoredRepo.importBackupJson(exportedJson)
-        assertThat(firstImport.importedEntriesCount).isEqualTo(2)
-        assertThat(firstImport.skippedDuplicateEntriesCount).isEqualTo(0)
-        assertThat(firstImport.importedReceiptsCount).isEqualTo(1)
-        assertThat(firstImport.importedIdentitiesCount).isEqualTo(1)
-        assertThat(restoredRepo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(700L)
+        assertEquals(2, firstImport.importedEntriesCount)
+        assertEquals(0, firstImport.skippedDuplicateEntriesCount)
+        assertEquals(1, firstImport.importedReceiptsCount)
+        assertEquals(1, firstImport.importedIdentitiesCount)
+        assertEquals(700L, restoredRepo.snapshotSummary.first().lifetimeTotalCents)
 
         // Re-importing the exact same backup must skip all duplicates cleanly
         val secondImport = restoredRepo.importBackupJson(exportedJson)
-        assertThat(secondImport.importedEntriesCount).isEqualTo(0)
-        assertThat(secondImport.skippedDuplicateEntriesCount).isEqualTo(2)
-        assertThat(secondImport.importedReceiptsCount).isEqualTo(0)
-        assertThat(secondImport.skippedDuplicateReceiptsCount).isEqualTo(1)
-        assertThat(secondImport.skippedExistingIdentitiesCount).isEqualTo(1)
-        assertThat(restoredRepo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(700L)
+        assertEquals(0, secondImport.importedEntriesCount)
+        assertEquals(2, secondImport.skippedDuplicateEntriesCount)
+        assertEquals(0, secondImport.importedReceiptsCount)
+        assertEquals(1, secondImport.skippedDuplicateReceiptsCount)
+        assertEquals(1, secondImport.skippedExistingIdentitiesCount)
+        assertEquals(700L, restoredRepo.snapshotSummary.first().lifetimeTotalCents)
 
         // Unsupported future schema version must be rejected cleanly without corrupting existing data
         val badSchemaJson = exportedJson.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99")
-        assertThrows(IllegalArgumentException::class.java) {
-            kotlinx.coroutines.runBlocking { restoredRepo.importBackupJson(badSchemaJson) }
-        }
-        assertThat(restoredRepo.snapshotSummary.first().lifetimeTotalCents).isEqualTo(700L)
+        assertFailsWith<IllegalArgumentException> { restoredRepo.importBackupJson(badSchemaJson) }
+        assertEquals(700L, restoredRepo.snapshotSummary.first().lifetimeTotalCents)
     }
 }
