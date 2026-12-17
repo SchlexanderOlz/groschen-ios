@@ -75,9 +75,14 @@ class CancellationPropagationTest {
         return "${enc.encodeToString("""{"alg":"RS256"}""".toByteArray())}.$payload.SIG"
     }
 
-    /** Scriptable CDC + SPAR backend. APIs in [hang] never answer; the first one to be reached completes [reached]. */
+    /**
+     * Scriptable CDC + SPAR backend. APIs in [hang] never answer, APIs in [slow] answer once [answer] completes;
+     * the first one to be reached completes [reached].
+     */
     private inner class Backend {
         val hang = mutableSetOf<String>()
+        val slow = mutableSetOf<String>()
+        val answer = CompletableDeferred<Unit>()
         var reached = CompletableDeferred<String>()
         val cdcCalls = mutableListOf<String>()
         val sparCalls = AtomicInteger()
@@ -90,6 +95,10 @@ class CancellationPropagationTest {
             if (api in hang) {
                 reached.complete(api)
                 awaitCancellation()
+            }
+            if (api in slow) {
+                reached.complete(api)
+                answer.await()
             }
             return when (api) {
                 "socialize.getIDs" -> RawHttpResponse(200, emptyMap(), """{"errorCode":0,"gcid":"g","ucid":"u","refreshTime":1999999999000}""")
@@ -110,8 +119,12 @@ class CancellationPropagationTest {
 
     private suspend fun Backend.awaitReached() = withTimeout(5.seconds) { reached.await() }
 
-    /** Starts [block], waits until the backend is hanging, cancels and returns what the block threw. */
-    private suspend fun TestScope.cancelWhileHanging(backend: Backend, block: suspend () -> Unit): Throwable? {
+    /** Starts [block], waits until the backend is hanging, cancels, lets slow calls answer and returns what the block threw. */
+    private suspend fun TestScope.cancelWhileHanging(
+        backend: Backend,
+        beforeCancel: () -> Unit = {},
+        block: suspend () -> Unit,
+    ): Throwable? {
         var thrown: Throwable? = null
         val job: Job = launch {
             try {
@@ -122,7 +135,9 @@ class CancellationPropagationTest {
             }
         }
         backend.awaitReached()
+        beforeCancel()
         job.cancel()
+        backend.answer.complete(Unit)
         job.join()
         return thrown
     }
@@ -346,20 +361,51 @@ class CancellationPropagationTest {
     }
 
     @Test
-    fun `onboarding stages the credentials before the network call and keeps them when cancelled`() = runTest(timeout = 30.seconds) {
-        val backend = Backend().apply { hang += "accounts.register" }
+    fun `onboarding stages the credentials before the network call and saves the account even when cancelled`() = runTest(timeout = 30.seconds) {
+        val backend = Backend().apply { slow += "accounts.register" }
         val mgr = manager(backend, StoredVaultPayload())
+        var onDiskWhileRegistering = StoredVaultPayload()
 
-        val thrown = cancelWhileHanging(backend) {
+        val thrown = cancelWhileHanging(backend, beforeCancel = { onDiskWhileRegistering = vault().load() }) {
             mgr.onboardNewAnonymousIdentityExplicitly(idClient(backend, mgr), termsAccepted = true, customLabel = "T")
         }
 
         assertCancellationOnly(thrown)
-        // Staged on disk before accounts.register was called, not committed, and reloadable after a "restart".
+        // Staged on disk before accounts.register was called, so even a killed process could recover.
+        assertThat(onDiskWhileRegistering.hasStagedTempCredentials).isTrue()
+        assertThat(onDiskWhileRegistering.hasCommittedCredentials).isFalse()
+        // The server created the account, so its credentials must not get lost.
         val reloaded = vault().load()
-        assertThat(reloaded.hasStagedTempCredentials).isTrue()
-        assertThat(reloaded.hasCommittedCredentials).isFalse()
-        assertThat(mgr.status.value.lifecycleState).isEqualTo(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING)
+        assertThat(reloaded.username).isEqualTo(onDiskWhileRegistering.tempUsername)
+        assertThat(reloaded.password).isEqualTo(onDiskWhileRegistering.tempPassword)
+        assertThat(reloaded.cdcUid).isEqualTo("cdc-1")
+        assertThat(reloaded.hasStagedTempCredentials).isFalse()
+    }
+
+    @Test
+    fun `remote account deletion also wipes the local credentials when cancelled`() = runTest(timeout = 30.seconds) {
+        val backend = Backend()
+        val bridge = RecordingBridge()
+        val mgr = manager(backend, activeVault, bridge)
+        val http = AuthenticatedSparHttpClient(
+            { cfg },
+            mgr.tokenManager,
+            clock,
+            backend.diagnostics,
+            transport = { method, _, _, _ ->
+                backend.reached.complete(method)
+                backend.answer.await()
+                RawHttpResponse(204, emptyMap(), "")
+            },
+        )
+
+        cancelWhileHanging(backend) {
+            mgr.deleteRemoteAccountExplicitly(http, IdentityLifecycleManager.REMOTE_DELETE_CONFIRMATION_PHRASE)
+        }
+
+        assertThat(vault().load().hasCommittedCredentials).isFalse()
+        assertThat(mgr.currentCdcUidOrNull()).isNull()
+        assertThat(bridge.statusUpdates).containsExactly(IdentityArchiveStatus.REMOTE_DELETED_BY_USER)
     }
 
     // --- PromotionIntelligenceRepository ------------------------------------------------------------------

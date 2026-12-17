@@ -5,6 +5,8 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -263,32 +265,37 @@ class IdentityLifecycleManager(
         }
         emitSnapshot()
 
-        val session = cdcClient.registerAnonymousOnboarding(
-            username = staged.tempUsername,
-            password = staged.tempPassword,
-            termsAccepted = true,
-        )
-
-        val nowMs = localClockEpochMs()
-        lock.withLock {
-            val committed = vaultState.copy(
-                accountMode = AccountMode.ANONYMOUS,
+        // Not cancellable: once the server has created the account, its credentials must be saved.
+        val session = withContext(NonCancellable) {
+            val newSession = cdcClient.registerAnonymousOnboarding(
                 username = staged.tempUsername,
                 password = staged.tempPassword,
-                tempUsername = "",
-                tempPassword = "",
-                cdcUid = session.cdcUid,
-                isAnonymous = session.isAnonymous,
-                isVerified = session.isVerified,
-                sessionToken = session.sessionToken,
-                sessionSecret = session.sessionSecret,
-                gmid = cdcClient.gmid,
-                ucid = cdcClient.ucid,
-                gmidRefreshTimeMs = cdcClient.gmidRefreshTimeMs,
-                lastActiveAtEpochMs = nowMs,
+                termsAccepted = true,
             )
-            persistLocked(committed)
+
+            val nowMs = localClockEpochMs()
+            lock.withLock {
+                val committed = vaultState.copy(
+                    accountMode = AccountMode.ANONYMOUS,
+                    username = staged.tempUsername,
+                    password = staged.tempPassword,
+                    tempUsername = "",
+                    tempPassword = "",
+                    cdcUid = newSession.cdcUid,
+                    isAnonymous = newSession.isAnonymous,
+                    isVerified = newSession.isVerified,
+                    sessionToken = newSession.sessionToken,
+                    sessionSecret = newSession.sessionSecret,
+                    gmid = cdcClient.gmid,
+                    ucid = cdcClient.ucid,
+                    gmidRefreshTimeMs = cdcClient.gmidRefreshTimeMs,
+                    lastActiveAtEpochMs = nowMs,
+                )
+                persistLocked(committed)
+            }
+            newSession
         }
+        currentCoroutineContext().ensureActive()
 
         tokenManager.refreshToken()
         val sparId = sparIdClient.initializeIdentity(session.cdcUid, allowCreatePost = true)
@@ -406,33 +413,36 @@ class IdentityLifecycleManager(
         val previousRecordId = vaultState.localIdentityRecordId
         val cfg = effectiveInteropConfig()
 
-        val resp = httpClient.request(
-            endpointKey = "delete_remote_account",
-            method = "DELETE",
-            baseUrl = cfg.appBaseUrl,
-            relativePath = "users/$uid",
-            authenticated = true,
-        )
-        if (!resp.isSuccess2xx) {
-            throw IllegalStateException("Remote account deletion failed (HTTP ${resp.statusCode}).")
-        }
-
-        tokenManager.clear()
-        sessionInvalidated = false
-        offlineCachedSession = false
-        val nowMs = localClockEpochMs()
-        lock.withLock {
-            wipeLocked()
-        }
-        if (previousRecordId.isNotBlank()) {
-            archiveBridge?.updateIdentityStatus(
-                localIdentityId = previousRecordId,
-                status = IdentityArchiveStatus.REMOTE_DELETED_BY_USER,
-                lastActiveAtEpochMs = nowMs,
-                endedAtEpochMs = nowMs,
+        // Not cancellable: once the server has deleted the account, the local credentials must go too.
+        return withContext(NonCancellable) {
+            val resp = httpClient.request(
+                endpointKey = "delete_remote_account",
+                method = "DELETE",
+                baseUrl = cfg.appBaseUrl,
+                relativePath = "users/$uid",
+                authenticated = true,
             )
+            if (!resp.isSuccess2xx) {
+                throw IllegalStateException("Remote account deletion failed (HTTP ${resp.statusCode}).")
+            }
+
+            tokenManager.clear()
+            sessionInvalidated = false
+            offlineCachedSession = false
+            val nowMs = localClockEpochMs()
+            lock.withLock {
+                wipeLocked()
+            }
+            if (previousRecordId.isNotBlank()) {
+                archiveBridge?.updateIdentityStatus(
+                    localIdentityId = previousRecordId,
+                    status = IdentityArchiveStatus.REMOTE_DELETED_BY_USER,
+                    lastActiveAtEpochMs = nowMs,
+                    endedAtEpochMs = nowMs,
+                )
+            }
+            emitSnapshot(lastError = null)
         }
-        return emitSnapshot(lastError = null)
     }
 
     private suspend fun recordSparIdProvisioned(auid: String, userSecret: String) {
