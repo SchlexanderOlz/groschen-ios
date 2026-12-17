@@ -25,6 +25,8 @@ kotlin {
         commonMain.dependencies {
             api(project(":core:model"))
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.cryptography.core)
+            implementation(libs.cryptography.provider.optimal)
         }
         androidMain.dependencies {
             implementation(libs.androidx.core.ktx)
