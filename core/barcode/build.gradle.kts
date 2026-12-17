@@ -18,11 +18,19 @@ kotlin {
         }
     }
 
+    iosArm64()
+    iosSimulatorArm64()
+
     sourceSets {
-        androidMain.dependencies {
+        commonMain.dependencies {
             api(project(":core:model"))
-            implementation(libs.androidx.core.ktx)
             implementation(libs.kotlinx.coroutines.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.core.ktx)
+        }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)

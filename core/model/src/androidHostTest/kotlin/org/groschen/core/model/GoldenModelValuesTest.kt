@@ -44,7 +44,7 @@ class GoldenModelValuesTest {
             "-92233720368547758,08" to Long.MIN_VALUE,
         )
         for ((input, cents) in valid) assertEquals(cents, EuroAmount.parseOrNull(input)?.cents, "input '$input'")
-        for (input in listOf("", " ", "€", ",", "-", "abc", "1,2,3", "1 x", "--1", "92233720368547758,08")) {
+        for (input in listOf("", " ", "€", ",", "-", "abc", "1,2,3", "1 x", "--1", "92233720368547758,08", "1e3")) {
             assertNull(EuroAmount.parseOrNull(input), "input '$input'")
         }
     }
