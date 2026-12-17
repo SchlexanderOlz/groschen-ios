@@ -14,7 +14,10 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The suggested file name of an export is `groschen-backup.json`. */
 internal const val BACKUP_FILE_BASE_NAME = "groschen-backup"
@@ -43,12 +46,13 @@ internal sealed interface BackupFileRead {
 /**
  * Writes [content] with [write] into the file the user chose. Returns `null` when it worked, otherwise the German
  * text to show. A backup the user believes in and that was never written is data loss, so nothing is swallowed here.
- * Cancellation is not a failure and propagates.
+ * Cancellation is not a failure and propagates, but it never interrupts a write that has begun: leaving the screen
+ * must not leave half a backup behind.
  */
 internal suspend fun writeBackupFile(content: String?, write: suspend (String) -> Unit): String? {
     if (content == null) return BackupFileMessages.EXPORT_CONTENT_LOST
     return try {
-        write(content)
+        withContext(NonCancellable) { write(content) }
         null
     } catch (exc: Exception) {
         if (exc is CancellationException) throw exc
@@ -95,7 +99,8 @@ internal fun rememberBackupFileHandler(
         val content = pendingExportJson
         pendingExportJson = null
         if (file != null) {
-            scope.launch {
+            // Undispatched: the write begins before the screen can be left.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 writeBackupFile(content) { file.writeString(it) }?.let { currentOnProblem(it) }
             }
         }

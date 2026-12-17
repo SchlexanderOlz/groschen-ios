@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 class BackupFilesTest {
@@ -68,5 +70,26 @@ class BackupFilesTest {
         assertFailsWith<CancellationException> {
             readBackupFile { throw CancellationException("left the screen") }
         }
+    }
+
+    /** Leaving the screen cancels its scope. A backup that is being written must still be written completely. */
+    @Test
+    fun `leaving the screen does not interrupt a write that has begun`() = runTest {
+        val begun = CompletableDeferred<Unit>()
+        val mayFinish = CompletableDeferred<Unit>()
+        var written = ""
+        val job = launch {
+            writeBackupFile("{backup}") { content ->
+                begun.complete(Unit)
+                mayFinish.await()
+                written = content
+            }
+        }
+        begun.await()
+        job.cancel()
+        mayFinish.complete(Unit)
+        job.join()
+
+        assertEquals("{backup}", written)
     }
 }
