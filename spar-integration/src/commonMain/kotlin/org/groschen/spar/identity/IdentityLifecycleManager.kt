@@ -136,6 +136,14 @@ class IdentityLifecycleManager(
     private val _status = MutableStateFlow(computeSnapshot(lastError = null))
     val status: StateFlow<IdentityStatusSnapshot> = _status.asStateFlow()
 
+    private val _interopConfig = MutableStateFlow(effectiveInteropConfig())
+
+    /**
+     * [effectiveInteropConfig] as state. [status] only says whether keys are configured, so it stays equal when a key,
+     * the domain or the pepper is replaced by another valid value; this one changes with every save.
+     */
+    val interopConfig: StateFlow<SparInteropConfig> = _interopConfig.asStateFlow()
+
     init {
         seedDeviceTokens()
     }
@@ -164,6 +172,12 @@ class IdentityLifecycleManager(
         }
         emitSnapshot(lastError = null)
     }
+
+    /**
+     * `true` while the vault could not be read yet (see [loadVaultIfUnavailable]). The app asks when it comes to the
+     * foreground again, to run the session resume once more.
+     */
+    fun isVaultUnavailable(): Boolean = vaultUnavailable
 
     fun effectiveInteropConfig(): SparInteropConfig {
         val v = vaultState
@@ -594,6 +608,7 @@ class IdentityLifecycleManager(
 
     private fun emitSnapshot(lastError: String? = _status.value.lastErrorRedacted): IdentityStatusSnapshot {
         val snap = computeSnapshot(lastError)
+        _interopConfig.value = effectiveInteropConfig()
         _status.value = snap
         return snap
     }

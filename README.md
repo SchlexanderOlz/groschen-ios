@@ -21,7 +21,7 @@ Groschen is an unofficial, privacy-focused Android companion for SPAR Austria an
 
 ## Building
 
-Requires Android Studio / Android SDK (`compileSdk 37`, `minSdk 28`) and the included Gradle Wrapper:
+Requires Android Studio / Android SDK (`compileSdk 37.1`, `minSdk 28`) and the included Gradle Wrapper:
 
 ```bash
 ./gradlew clean testAndroidHostTest :androidApp:assembleDebug

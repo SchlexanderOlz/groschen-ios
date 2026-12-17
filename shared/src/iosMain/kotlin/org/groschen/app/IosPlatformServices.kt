@@ -1,0 +1,40 @@
+package org.groschen.app
+
+import io.ktor.client.engine.HttpClientEngine
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.io.files.Path
+import org.groschen.core.ledger.db.GroschenLedgerDatabase
+import org.groschen.core.ledger.db.buildPersistent
+import org.groschen.spar.http.createSparHttpEngine
+import org.groschen.spar.notifications.ExpiryReminderScheduler
+import org.groschen.spar.notifications.IosExpiryReminderScheduler
+import org.groschen.spar.storage.StoredFileNames
+import org.groschen.spar.storage.iosStorageDirectory
+import org.groschen.spar.vault.KeychainAesGcmCipherProvider
+import org.groschen.spar.vault.VaultCipherProvider
+
+/**
+ * The iOS side of [PlatformServices]: everything in `Application Support/groschen` (protected, excluded from
+ * backups), SQLite bundled with the app, the vault key in the Keychain, Darwin for the network, local
+ * notifications for the expiry reminders.
+ */
+class IosPlatformServices(
+    private val storageDirectory: Path = iosStorageDirectory(),
+) : PlatformServices {
+    override fun openLedgerDatabase(): GroschenLedgerDatabase =
+        GroschenLedgerDatabase.buildPersistent(Path(storageDirectory, GroschenLedgerDatabase.DB_NAME).toString())
+
+    override val vaultFile: Path = Path(storageDirectory, StoredFileNames.VAULT)
+
+    override val promotionsArchiveFile: Path = Path(storageDirectory, StoredFileNames.PROMOTIONS_ARCHIVE)
+
+    override val vaultCipherProvider: VaultCipherProvider = KeychainAesGcmCipherProvider()
+
+    override fun createHttpEngine(): HttpClientEngine = createSparHttpEngine()
+
+    override val expiryReminderScheduler: ExpiryReminderScheduler = IosExpiryReminderScheduler()
+
+    override val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+}

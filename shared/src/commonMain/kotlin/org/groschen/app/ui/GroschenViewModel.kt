@@ -3,9 +3,14 @@ package org.groschen.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.reflect.KClass
+import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -54,6 +59,9 @@ class GroschenViewModel(
     val promotionsState: StateFlow<PromotionArchiveState> = container.promotionsRepository.state
     val diagnosticsEntries: StateFlow<List<ResearchApiLogEntry>> = container.diagnosticsRecorder.entries
 
+    /** The interop config as state: it changes with every saved key, also when [identityStatus] stays equal. */
+    val interopConfig: StateFlow<SparInteropConfig> = container.identityManager.interopConfig
+
     val ledgerEntries: StateFlow<List<SavingsLedgerEntry>> = container.ledgerRepository.entries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -89,6 +97,8 @@ class GroschenViewModel(
     private val _selectedVoucherDetail = MutableStateFlow<VoucherBenefit?>(null)
     val selectedVoucherDetail: StateFlow<VoucherBenefit?> = _selectedVoucherDetail.asStateFlow()
 
+    private var foregroundResume: Job? = null
+
     private val _userMessages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val userMessages: SharedFlow<String> = _userMessages.asSharedFlow()
 
@@ -96,6 +106,16 @@ class GroschenViewModel(
         if (autoResumeOnStart) {
             resumeSessionIfActive()
         }
+    }
+
+    /**
+     * Called by the platform when the app comes to the foreground again. When the vault could not be read at start
+     * (the phone was locked), the session resume runs again; when everything is fine it does nothing.
+     */
+    fun onAppForeground() {
+        if (!container.identityManager.isVaultUnavailable()) return
+        if (foregroundResume?.isActive == true) return
+        foregroundResume = launchSessionResume()
     }
 
     fun currentInteropConfig(): SparInteropConfig = container.identityManager.effectiveInteropConfig()
@@ -126,6 +146,10 @@ class GroschenViewModel(
     // --- Identity Lifecycle ---
 
     fun resumeSessionIfActive() {
+        launchSessionResume()
+    }
+
+    private fun launchSessionResume(): Job =
         viewModelScope.launch {
             withContext(ioDispatcher) {
                 try {
@@ -136,7 +160,6 @@ class GroschenViewModel(
                 }
             }
         }
-    }
 
     fun onboardAnonymousIdentity(termsAccepted: Boolean, customLabel: String) {
         viewModelScope.launch {
@@ -434,7 +457,7 @@ class GroschenViewModel(
                 val report = withContext(ioDispatcher) {
                     container.ledgerRepository.archiveManualReceipt(
                         receiptReference = receiptRef,
-                        transactionDateEpochMs = System.currentTimeMillis(),
+                        transactionDateEpochMs = Clock.System.now().toEpochMilliseconds(),
                         storeLabel = storeLabel.ifBlank { "SPAR Filiale" },
                         grossTotalCents = grossCents,
                         savingsCents = savingsCents,
@@ -661,8 +684,8 @@ class GroschenViewModel(
 
     class Factory(private val container: GroschenAppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            require(modelClass.isAssignableFrom(GroschenViewModel::class.java))
+        override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T {
+            require(modelClass == GroschenViewModel::class) { "Unknown view model class: $modelClass" }
             return GroschenViewModel(container) as T
         }
     }

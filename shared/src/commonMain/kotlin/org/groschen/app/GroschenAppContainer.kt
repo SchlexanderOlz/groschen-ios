@@ -1,17 +1,11 @@
 package org.groschen.app
 
-import android.content.Context
-import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.io.files.Path
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.barcode.SparCodeGenerator
 import org.groschen.core.ledger.IncomingReceiptCandidate
 import org.groschen.core.ledger.PersonalSavingsLedgerRepository
 import org.groschen.core.ledger.ReceiptIngestionReport
 import org.groschen.core.ledger.RoomLedgerStore
-import org.groschen.core.ledger.db.GroschenLedgerDatabase
-import org.groschen.core.ledger.db.buildPersistent
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.ViennaTime
@@ -19,15 +13,14 @@ import org.groschen.spar.auth.SapCdcClient
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
 import org.groschen.spar.http.AuthenticatedSparHttpClient
+import org.groschen.spar.http.KtorFormPostTransport
+import org.groschen.spar.http.KtorSparTransport
 import org.groschen.spar.id.SparIdServiceClient
 import org.groschen.spar.identity.IdentityArchiveBridge
 import org.groschen.spar.identity.IdentityLifecycleManager
-import org.groschen.spar.notifications.PromotionExpiryWorker
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.ReceiptsFetchResult
 import org.groschen.spar.promotions.SparPromotionsService
-import org.groschen.spar.storage.StoredFileNames
-import org.groschen.spar.vault.AndroidKeyStoreAesGcmCipherProvider
 import org.groschen.spar.vault.CredentialVault
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 
@@ -97,24 +90,24 @@ open class GroschenAppContainer(
     val receiptSyncCoordinator: ReceiptSyncCoordinator,
 ) {
     companion object {
-        private const val VAULT_FILENAME = StoredFileNames.VAULT
-
-        fun createProduction(
-            context: Context,
+        /**
+         * The wiring that is the same on both platforms. [platform] hands in what differs. Android calls this through
+         * `createProduction(context, sparIntegrationDefaultEnabled)`.
+         */
+        fun create(
+            platform: PlatformServices,
             sparIntegrationDefaultEnabled: Boolean,
         ): GroschenAppContainer {
-            val appCtx = context.applicationContext
-            val ledgerDb = GroschenLedgerDatabase.buildPersistent(appCtx)
+            val ledgerDb = platform.openLedgerDatabase()
             val ledgerRepo = PersonalSavingsLedgerRepository(RoomLedgerStore(ledgerDb))
 
             val serverClock = ServerTimeClock()
             val sparCodeGenerator = SparCodeGenerator(serverClock)
             val diagnostics = ResearchDiagnosticRecorder()
 
-            val vaultFile = File(appCtx.noBackupFilesDir, VAULT_FILENAME)
             val vault: CredentialVault = EncryptedFileCredentialVault(
-                vaultFile = Path(vaultFile.path),
-                cipherProvider = AndroidKeyStoreAesGcmCipherProvider(),
+                vaultFile = platform.vaultFile,
+                cipherProvider = platform.vaultCipherProvider,
             )
             val baseDefaults = SparInteropConfig.fromLocalBuildDefaults(
                 sparNetworkEnabled = sparIntegrationDefaultEnabled,
@@ -145,6 +138,7 @@ open class GroschenAppContainer(
                 configProvider = { identityManagerRef.effectiveInteropConfig() },
                 serverClock = serverClock,
                 diagnostics = diagnostics,
+                transport = KtorFormPostTransport(platform.createHttpEngine()),
             )
             identityManagerRef = IdentityLifecycleManager(
                 vault = vault,
@@ -152,7 +146,7 @@ open class GroschenAppContainer(
                 serverClock = serverClock,
                 cdcClient = cdcClient,
                 archiveBridge = archiveBridge,
-                ioContext = Dispatchers.IO,
+                ioContext = platform.ioDispatcher,
             )
 
             val sparHttp = AuthenticatedSparHttpClient(
@@ -160,6 +154,7 @@ open class GroschenAppContainer(
                 tokenManager = identityManagerRef.tokenManager,
                 serverClock = serverClock,
                 diagnostics = diagnostics,
+                transport = KtorSparTransport(platform.createHttpEngine()),
                 minIntervalMillis = 350L,
             )
             val sparIdClient = SparIdServiceClient(
@@ -171,12 +166,12 @@ open class GroschenAppContainer(
                 configProvider = { identityManagerRef.effectiveInteropConfig() },
                 serverClock = serverClock,
             )
-            val promotionsArchiveFile = File(appCtx.noBackupFilesDir, PromotionExpiryWorker.ARCHIVE_FILENAME)
             val promotionsRepo = PromotionIntelligenceRepository(
-                storageFile = Path(promotionsArchiveFile.path),
+                storageFile = platform.promotionsArchiveFile,
                 promotionsService = promotionsService,
                 serverClock = serverClock,
-                ioContext = Dispatchers.IO,
+                ioContext = platform.ioDispatcher,
+                reminderScheduler = platform.expiryReminderScheduler,
             )
             val receiptCoordinator = ReceiptSyncCoordinator(
                 promotionsService = promotionsService,

@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import java.io.File
 import java.nio.file.Files
 import org.groschen.app.ui.GroschenApp
@@ -152,5 +153,30 @@ class GroschenComposeUiTest {
         composeRule.onNodeWithContentDescription("SPAR-Code Barcode").assertIsDisplayed()
         composeRule.onNodeWithText("9A8b7C").assertIsDisplayed()
         composeRule.onNodeWithText("Joker automatisch einlösen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `saved interop keys show on the open settings screen without leaving it`() {
+        val vm = buildTestViewModel(preSeededReadySparCode = false)
+        composeRule.setContent {
+            GroschenTheme {
+                GroschenApp(viewModel = vm)
+            }
+        }
+        composeRule.onNodeWithContentDescription("Einstellungen").performClick()
+        composeRule.onNodeWithText("Einstellungen").assertIsDisplayed()
+
+        // Both keys stay valid and only the domain changes, so the identity snapshot (which only knows
+        // "configured or not") stays equal and does not recompose the screen by itself.
+        composeRule.onNodeWithText("API- & Code-Schlüssel", substring = true).performClick()
+        composeRule.onNodeWithText("CDC Domain").performTextReplacement("eu1.gigya.com")
+        composeRule.onNodeWithText("Speichern").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) { vm.currentInteropConfig().cdcApiDomain == "eu1.gigya.com" }
+        composeRule.waitForIdle()
+
+        // Same screen, dialog opened again: it must start from the saved domain.
+        composeRule.onNodeWithText("API- & Code-Schlüssel", substring = true).performClick()
+        composeRule.onNodeWithText("eu1.gigya.com").assertExists()
     }
 }

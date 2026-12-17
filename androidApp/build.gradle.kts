@@ -20,7 +20,7 @@ val sparDefaultEnabled = ((findProperty("groschen.sparIntegrationDefaultEnabled"
 
 android {
     namespace = "org.groschen.app"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } } // 37.1: Compose Multiplatform 1.13
 
     defaultConfig {
         applicationId = configuredAppId
@@ -78,10 +78,10 @@ dependencies {
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.jetbrains.lifecycle.viewmodel.compose)
 
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.compose.runtime)
+    implementation(libs.compose.ui)
+    debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

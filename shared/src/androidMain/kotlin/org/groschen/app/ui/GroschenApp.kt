@@ -57,6 +57,7 @@ fun GroschenApp(
     val snackbarHostState = remember { SnackbarHostState() }
 
     val identityStatus by viewModel.identityStatus.collectAsStateWithLifecycle()
+    val interopConfig by viewModel.interopConfig.collectAsStateWithLifecycle()
     val promotionsState by viewModel.promotionsState.collectAsStateWithLifecycle()
     val ledgerSummary by viewModel.ledgerSummary.collectAsStateWithLifecycle()
     val ledgerEntries by viewModel.ledgerEntries.collectAsStateWithLifecycle()
@@ -204,7 +205,7 @@ fun GroschenApp(
             composable(GroschenDestination.IDENTITY_SETTINGS.route) {
                 IdentitySettingsScreen(
                     identityStatus = identityStatus,
-                    interopConfig = viewModel.currentInteropConfig(),
+                    interopConfig = interopConfig,
                     identityHistory = identityHistory,
                     isBusy = opState.isIdentityBusy,
                     onBack = { navController.popBackStack() },
