@@ -10,6 +10,7 @@ import org.groschen.core.ledger.PersonalSavingsLedgerRepository
 import org.groschen.core.ledger.ReceiptIngestionReport
 import org.groschen.core.ledger.RoomLedgerStore
 import org.groschen.core.ledger.db.GroschenLedgerDatabase
+import org.groschen.core.ledger.db.buildPersistent
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.ViennaTime

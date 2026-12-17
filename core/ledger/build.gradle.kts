@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.android.kmp.library)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.androidx.room)
 }
 
 kotlin {
@@ -20,19 +21,27 @@ kotlin {
         }
     }
 
+    iosArm64()
+    iosSimulatorArm64()
+
     sourceSets {
-        androidMain.dependencies {
+        commonMain.dependencies {
             // Strictly isolated: depends ONLY on :core:model, never on :spar-integration.
             api(project(":core:model"))
 
-            implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.room.runtime)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.room.ktx)
             implementation(libs.androidx.sqlite.ktx)
 
-            implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.coroutines.android)
-            implementation(libs.kotlinx.serialization.json)
+        }
+        iosMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
@@ -46,6 +55,12 @@ kotlin {
     }
 }
 
+room {
+    schemaDirectory("$projectDir/schemas")
+}
+
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
+    add("kspIosArm64", libs.androidx.room.compiler)
+    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
 }

@@ -1,0 +1,360 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "aa460f172f2a6beff43273a7ff179e12",
+    "entities": [
+      {
+        "tableName": "savings_ledger_entries",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`entryId` TEXT NOT NULL, `amountCents` INTEGER NOT NULL, `currency` TEXT NOT NULL, `transactionDateEpochMs` INTEGER, `recordedAtEpochMs` INTEGER NOT NULL, `entryKind` TEXT NOT NULL, `verificationLevel` TEXT NOT NULL, `sourceDescription` TEXT NOT NULL, `associatedIdentityId` TEXT, `associatedIdentityFingerprint` TEXT, `shoppingTripId` TEXT, `storeLabel` TEXT, `receiptReference` TEXT, `receiptContentFingerprint` TEXT, `benefitCategory` TEXT NOT NULL, `associatedPromotionId` TEXT, `associatedPromotionTitle` TEXT, `correctsEntryId` TEXT, `notes` TEXT NOT NULL, PRIMARY KEY(`entryId`))",
+        "fields": [
+          {
+            "fieldPath": "entryId",
+            "columnName": "entryId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountCents",
+            "columnName": "amountCents",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transactionDateEpochMs",
+            "columnName": "transactionDateEpochMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "recordedAtEpochMs",
+            "columnName": "recordedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "entryKind",
+            "columnName": "entryKind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verificationLevel",
+            "columnName": "verificationLevel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceDescription",
+            "columnName": "sourceDescription",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "associatedIdentityId",
+            "columnName": "associatedIdentityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "associatedIdentityFingerprint",
+            "columnName": "associatedIdentityFingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "shoppingTripId",
+            "columnName": "shoppingTripId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "storeLabel",
+            "columnName": "storeLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "receiptReference",
+            "columnName": "receiptReference",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "receiptContentFingerprint",
+            "columnName": "receiptContentFingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "benefitCategory",
+            "columnName": "benefitCategory",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "associatedPromotionId",
+            "columnName": "associatedPromotionId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "associatedPromotionTitle",
+            "columnName": "associatedPromotionTitle",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "correctsEntryId",
+            "columnName": "correctsEntryId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "notes",
+            "columnName": "notes",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "entryId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_savings_ledger_entries_associatedIdentityId",
+            "unique": false,
+            "columnNames": [
+              "associatedIdentityId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_savings_ledger_entries_associatedIdentityId` ON `${TABLE_NAME}` (`associatedIdentityId`)"
+          },
+          {
+            "name": "index_savings_ledger_entries_receiptReference",
+            "unique": false,
+            "columnNames": [
+              "receiptReference"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_savings_ledger_entries_receiptReference` ON `${TABLE_NAME}` (`receiptReference`)"
+          },
+          {
+            "name": "index_savings_ledger_entries_correctsEntryId",
+            "unique": false,
+            "columnNames": [
+              "correctsEntryId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_savings_ledger_entries_correctsEntryId` ON `${TABLE_NAME}` (`correctsEntryId`)"
+          },
+          {
+            "name": "index_savings_ledger_entries_transactionDateEpochMs",
+            "unique": false,
+            "columnNames": [
+              "transactionDateEpochMs"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_savings_ledger_entries_transactionDateEpochMs` ON `${TABLE_NAME}` (`transactionDateEpochMs`)"
+          }
+        ]
+      },
+      {
+        "tableName": "archived_receipts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localReceiptId` TEXT NOT NULL, `receiptReference` TEXT, `contentFingerprint` TEXT NOT NULL, `transactionDateEpochMs` INTEGER, `archivedAtEpochMs` INTEGER NOT NULL, `storeLabel` TEXT, `grossTotalCents` INTEGER, `extractedSavingsCents` INTEGER, `currency` TEXT NOT NULL, `associatedIdentityId` TEXT, `associatedIdentityFingerprint` TEXT, `duplicateStatus` TEXT NOT NULL, `duplicateOfLocalReceiptId` TEXT, `importedToLedger` INTEGER NOT NULL, `verificationLevel` TEXT NOT NULL, `redactedPayloadJson` TEXT NOT NULL, PRIMARY KEY(`localReceiptId`))",
+        "fields": [
+          {
+            "fieldPath": "localReceiptId",
+            "columnName": "localReceiptId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receiptReference",
+            "columnName": "receiptReference",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "contentFingerprint",
+            "columnName": "contentFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transactionDateEpochMs",
+            "columnName": "transactionDateEpochMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "archivedAtEpochMs",
+            "columnName": "archivedAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "storeLabel",
+            "columnName": "storeLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "grossTotalCents",
+            "columnName": "grossTotalCents",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "extractedSavingsCents",
+            "columnName": "extractedSavingsCents",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "associatedIdentityId",
+            "columnName": "associatedIdentityId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "associatedIdentityFingerprint",
+            "columnName": "associatedIdentityFingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "duplicateStatus",
+            "columnName": "duplicateStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "duplicateOfLocalReceiptId",
+            "columnName": "duplicateOfLocalReceiptId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "importedToLedger",
+            "columnName": "importedToLedger",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "verificationLevel",
+            "columnName": "verificationLevel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "redactedPayloadJson",
+            "columnName": "redactedPayloadJson",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "localReceiptId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_archived_receipts_receiptReference",
+            "unique": false,
+            "columnNames": [
+              "receiptReference"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_receipts_receiptReference` ON `${TABLE_NAME}` (`receiptReference`)"
+          },
+          {
+            "name": "index_archived_receipts_contentFingerprint",
+            "unique": false,
+            "columnNames": [
+              "contentFingerprint"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_receipts_contentFingerprint` ON `${TABLE_NAME}` (`contentFingerprint`)"
+          },
+          {
+            "name": "index_archived_receipts_associatedIdentityId",
+            "unique": false,
+            "columnNames": [
+              "associatedIdentityId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_archived_receipts_associatedIdentityId` ON `${TABLE_NAME}` (`associatedIdentityId`)"
+          }
+        ]
+      },
+      {
+        "tableName": "identity_history",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`localIdentityId` TEXT NOT NULL, `label` TEXT NOT NULL, `accountMode` TEXT NOT NULL, `cdcFingerprint` TEXT NOT NULL, `auidFingerprint` TEXT, `createdAtEpochMs` INTEGER NOT NULL, `lastActiveAtEpochMs` INTEGER NOT NULL, `endedAtEpochMs` INTEGER, `status` TEXT NOT NULL, PRIMARY KEY(`localIdentityId`))",
+        "fields": [
+          {
+            "fieldPath": "localIdentityId",
+            "columnName": "localIdentityId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountMode",
+            "columnName": "accountMode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cdcFingerprint",
+            "columnName": "cdcFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "auidFingerprint",
+            "columnName": "auidFingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtEpochMs",
+            "columnName": "createdAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastActiveAtEpochMs",
+            "columnName": "lastActiveAtEpochMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "endedAtEpochMs",
+            "columnName": "endedAtEpochMs",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "localIdentityId"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aa460f172f2a6beff43273a7ff179e12')"
+    ]
+  }
+}

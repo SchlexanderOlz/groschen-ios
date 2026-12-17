@@ -1,6 +1,6 @@
 package org.groschen.core.ledger.db
 
-import android.content.Context
+import androidx.room.ConstructedBy
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -9,8 +9,8 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
-import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.RoomDatabaseConstructor
 import kotlinx.coroutines.flow.Flow
 import org.groschen.core.model.AccountMode
 import org.groschen.core.model.ArchivedReceiptRecord
@@ -262,19 +262,20 @@ interface GroschenLedgerDao {
         IdentityHistoryEntity::class,
     ],
     version = 1,
-    exportSchema = false,
+    exportSchema = true,
 )
+@ConstructedBy(GroschenLedgerDatabaseConstructor::class)
 abstract class GroschenLedgerDatabase : RoomDatabase() {
     abstract fun ledgerDao(): GroschenLedgerDao
 
     companion object {
+        /** File name of the database on Android; must never change, existing installs rely on it. */
         const val DB_NAME = "groschen_personal_ledger.db"
-
-        fun buildPersistent(context: Context): GroschenLedgerDatabase =
-            Room.databaseBuilder(
-                context.applicationContext,
-                GroschenLedgerDatabase::class.java,
-                DB_NAME,
-            ).build()
     }
+}
+
+// The Room compiler generates the `actual` objects for every target.
+@Suppress("KotlinNoActualForExpect")
+expect object GroschenLedgerDatabaseConstructor : RoomDatabaseConstructor<GroschenLedgerDatabase> {
+    override fun initialize(): GroschenLedgerDatabase
 }

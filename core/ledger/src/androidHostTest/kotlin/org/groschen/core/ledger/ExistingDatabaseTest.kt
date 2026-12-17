@@ -7,6 +7,7 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.groschen.core.ledger.db.GroschenLedgerDatabase
+import org.groschen.core.ledger.db.buildPersistent
 import org.groschen.core.model.IdentityArchiveStatus
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
