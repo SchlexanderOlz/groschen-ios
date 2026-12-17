@@ -3,6 +3,7 @@ package org.groschen.app
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.io.files.Path
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.barcode.SparCodeGenerator
 import org.groschen.core.ledger.IncomingReceiptCandidate
@@ -25,6 +26,7 @@ import org.groschen.spar.notifications.PromotionExpiryWorker
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.ReceiptsFetchResult
 import org.groschen.spar.promotions.SparPromotionsService
+import org.groschen.spar.storage.StoredFileNames
 import org.groschen.spar.vault.AndroidKeyStoreAesGcmCipherProvider
 import org.groschen.spar.vault.CredentialVault
 import org.groschen.spar.vault.EncryptedFileCredentialVault
@@ -95,7 +97,7 @@ open class GroschenAppContainer(
     val receiptSyncCoordinator: ReceiptSyncCoordinator,
 ) {
     companion object {
-        private const val VAULT_FILENAME = "groschen_identity_vault.bin"
+        private const val VAULT_FILENAME = StoredFileNames.VAULT
 
         fun createProduction(
             context: Context,
@@ -111,7 +113,7 @@ open class GroschenAppContainer(
 
             val vaultFile = File(appCtx.noBackupFilesDir, VAULT_FILENAME)
             val vault: CredentialVault = EncryptedFileCredentialVault(
-                vaultFile = vaultFile,
+                vaultFile = Path(vaultFile.path),
                 cipherProvider = AndroidKeyStoreAesGcmCipherProvider(),
             )
             val baseDefaults = SparInteropConfig.fromLocalBuildDefaults(
@@ -171,7 +173,7 @@ open class GroschenAppContainer(
             )
             val promotionsArchiveFile = File(appCtx.noBackupFilesDir, PromotionExpiryWorker.ARCHIVE_FILENAME)
             val promotionsRepo = PromotionIntelligenceRepository(
-                storageFile = promotionsArchiveFile,
+                storageFile = Path(promotionsArchiveFile.path),
                 promotionsService = promotionsService,
                 serverClock = serverClock,
                 ioContext = Dispatchers.IO,

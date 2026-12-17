@@ -17,6 +17,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import org.groschen.spar.promotions.PromotionArchiveState
+import org.groschen.spar.storage.StoredFileNames
 
 /**
  * Local-only expiry checker via Android WorkManager (zero Firebase / FCM / external push tracking).
@@ -43,7 +44,7 @@ class PromotionExpiryWorker(
 
     companion object {
         private val archiveJson = Json { ignoreUnknownKeys = true }
-        const val ARCHIVE_FILENAME = "groschen_promotions_archive.json"
+        const val ARCHIVE_FILENAME = StoredFileNames.PROMOTIONS_ARCHIVE
         const val CHANNEL_ID = "groschen_benefit_expiry"
         private const val WORK_NAME = "groschen_periodic_expiry_check"
         private const val NOTIFICATION_ID = 26701

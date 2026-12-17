@@ -1,9 +1,9 @@
 package org.groschen.spar.promotions
 
-import java.io.File
-import java.util.UUID
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+import kotlinx.io.files.Path
 import kotlinx.serialization.json.Json
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.BenefitCategory
@@ -24,6 +25,10 @@ import org.groschen.core.model.StatusAuthority
 import org.groschen.core.model.ViennaTime
 import org.groschen.core.model.VoucherBenefit
 import org.groschen.core.model.VoucherHintSettings
+import org.groschen.spar.storage.deleteStoredFile
+import org.groschen.spar.storage.readStoredFile
+import org.groschen.spar.storage.storedFileSizeOrNull
+import org.groschen.spar.storage.writeStoredFileAtomically
 import org.groschen.spar.util.runCatchingExceptCancellation
 
 @Serializable
@@ -75,8 +80,9 @@ data class PromotionArchiveState(
  * - Explicitly tags every status and change event with [StatusAuthority.SERVER_CONFIRMED] vs
  *   [StatusAuthority.LOCALLY_INFERRED].
  */
+@OptIn(ExperimentalUuidApi::class)
 class PromotionIntelligenceRepository(
-    private val storageFile: File,
+    private val storageFile: Path,
     private val promotionsService: SparPromotionsService,
     private val serverClock: ServerTimeClock,
     private val maxTimelineEvents: Int = 250,
@@ -218,7 +224,7 @@ class PromotionIntelligenceRepository(
     suspend fun clearPromotionCacheOnly() {
         lock.withLock {
             withContext(ioContext) {
-                if (storageFile.exists()) storageFile.delete()
+                deleteStoredFile(storageFile)
                 _state.value = PromotionArchiveState()
             }
         }
@@ -253,7 +259,7 @@ class PromotionIntelligenceRepository(
 
             if (prior == null) {
                 eventsOut += PromotionChangeEvent(
-                    eventId = UUID.randomUUID().toString(),
+                    eventId = Uuid.random().toString(),
                     category = BenefitCategory.JOKER,
                     promotionId = enriched.id,
                     title = enriched.detailTitle ?: "-25% SPAR-Joker (${enriched.promotionType})",
@@ -266,7 +272,7 @@ class PromotionIntelligenceRepository(
             } else {
                 if (!prior.redeemed && enriched.redeemed) {
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.JOKER,
                         promotionId = enriched.id,
                         title = enriched.detailTitle ?: "-25% SPAR-Joker (${enriched.promotionType})",
@@ -280,7 +286,7 @@ class PromotionIntelligenceRepository(
                 }
                 if (prior.isScratched != enriched.isScratched) {
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.JOKER,
                         promotionId = enriched.id,
                         title = enriched.detailTitle ?: "-25% SPAR-Joker",
@@ -293,7 +299,7 @@ class PromotionIntelligenceRepository(
                 }
                 if (prior.validToIso != enriched.validToIso) {
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.JOKER,
                         promotionId = enriched.id,
                         title = enriched.detailTitle ?: "-25% SPAR-Joker",
@@ -319,7 +325,7 @@ class PromotionIntelligenceRepository(
                     )
                 } else if (ViennaTime.isExpired(old.validToIso, nowMs)) {
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.JOKER,
                         promotionId = old.id,
                         title = old.detailTitle ?: "-25% SPAR-Joker (${old.promotionType})",
@@ -335,7 +341,7 @@ class PromotionIntelligenceRepository(
                     )
                 } else {
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.JOKER,
                         promotionId = old.id,
                         title = old.detailTitle ?: "-25% SPAR-Joker (${old.promotionType})",
@@ -387,7 +393,7 @@ class PromotionIntelligenceRepository(
 
             if (prior == null) {
                 eventsOut += PromotionChangeEvent(
-                    eventId = UUID.randomUUID().toString(),
+                    eventId = Uuid.random().toString(),
                     category = BenefitCategory.VOUCHER,
                     promotionId = enriched.id,
                     title = enriched.title,
@@ -399,7 +405,7 @@ class PromotionIntelligenceRepository(
                 )
             } else if (prior.validToIso != enriched.validToIso || prior.redeemableCount != enriched.redeemableCount) {
                 eventsOut += PromotionChangeEvent(
-                    eventId = UUID.randomUUID().toString(),
+                    eventId = Uuid.random().toString(),
                     category = BenefitCategory.VOUCHER,
                     promotionId = enriched.id,
                     title = enriched.title,
@@ -419,7 +425,7 @@ class PromotionIntelligenceRepository(
                 if (sameIdentityContext) {
                     val expired = ViennaTime.isExpired(old.validToIso, nowMs)
                     eventsOut += PromotionChangeEvent(
-                        eventId = UUID.randomUUID().toString(),
+                        eventId = Uuid.random().toString(),
                         category = BenefitCategory.VOUCHER,
                         promotionId = old.id,
                         title = old.title,
@@ -453,9 +459,10 @@ class PromotionIntelligenceRepository(
         ViennaTime.parseIsoToInstantOrNull(iso)?.let { ViennaTime.formatViennaDateTime(it.toEpochMilliseconds()) } ?: iso
 
     private fun loadFromDisk(): PromotionArchiveState {
-        if (!storageFile.exists() || storageFile.length() == 0L) return PromotionArchiveState()
+        val size = storedFileSizeOrNull(storageFile)
+        if (size == null || size == 0L) return PromotionArchiveState()
         return runCatching {
-            json.decodeFromString<PromotionArchiveState>(storageFile.readText(Charsets.UTF_8))
+            json.decodeFromString<PromotionArchiveState>(readStoredFile(storageFile).decodeToString())
         }.getOrDefault(PromotionArchiveState())
     }
 
@@ -466,13 +473,7 @@ class PromotionIntelligenceRepository(
      */
     private suspend fun persistLocked(next: PromotionArchiveState) {
         withContext(ioContext) {
-            storageFile.parentFile?.mkdirs()
-            val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
-            tmp.writeText(json.encodeToString(next), Charsets.UTF_8)
-            if (!tmp.renameTo(storageFile)) {
-                storageFile.writeText(json.encodeToString(next), Charsets.UTF_8)
-                tmp.delete()
-            }
+            writeStoredFileAtomically(storageFile, json.encodeToString(next).encodeToByteArray(), ownerOnly = false)
             _state.value = next
         }
     }

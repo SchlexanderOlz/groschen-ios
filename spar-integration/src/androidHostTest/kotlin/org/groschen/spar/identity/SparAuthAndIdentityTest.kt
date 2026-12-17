@@ -6,6 +6,7 @@ import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
+import kotlinx.io.files.Path
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -26,7 +27,7 @@ import org.groschen.spar.http.AuthenticatedSparHttpClient
 import org.groschen.spar.http.SparPolicyException
 import org.groschen.spar.id.SparIdServiceClient
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.junit.Test
 
 class SparAuthAndIdentityTest {
@@ -207,7 +208,7 @@ class SparAuthAndIdentityTest {
     fun `crash-safe onboarding, encrypted vault, local logout vs local reset preserve identity history`() = runTest {
         val tempDir = Files.createTempDirectory("groschen-vault-test").toFile()
         val vaultFile = File(tempDir, "vault.enc")
-        val cipher = JvmAesGcmCipherProvider()
+        val cipher = RawKeyAesGcmCipherProvider()
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
         val clock = ServerTimeClock({ 1_750_000_000_000L })
 
@@ -272,7 +273,7 @@ class SparAuthAndIdentityTest {
             }
         }
 
-        val vault1 = EncryptedFileCredentialVault(vaultFile, cipher)
+        val vault1 = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
         val cdc1 = SapCdcClient({ cfg }, clock, transport = cdcTransport)
         val mgr1 = IdentityLifecycleManager(vault1, cfg, clock, cdc1, bridge, { 1_750_000_000_000L })
         val http1 = AuthenticatedSparHttpClient(
@@ -305,7 +306,7 @@ class SparAuthAndIdentityTest {
         assertThat(rawDiskText).doesNotContain("tempUsername")
 
         // Restart manager from disk -> resumes staged recovery state and reuses exact staged UUIDs
-        val vault2 = EncryptedFileCredentialVault(vaultFile, cipher)
+        val vault2 = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
         val cdc2 = SapCdcClient({ cfg }, clock, transport = cdcTransport)
         val mgr2 = IdentityLifecycleManager(vault2, cfg, clock, cdc2, bridge, { 1_750_000_010_000L })
         assertThat(mgr2.status.value.lifecycleState).isEqualTo(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING)
@@ -358,8 +359,8 @@ class SparAuthAndIdentityTest {
     fun `resumeExistingSession distinguishes offline network errors from invalidated sessions`() = runTest {
         val tempDir = Files.createTempDirectory("groschen-session-distinction").toFile()
         val vaultFile = File(tempDir, "vault.enc")
-        val cipher = JvmAesGcmCipherProvider()
-        val vault = EncryptedFileCredentialVault(vaultFile, cipher)
+        val cipher = RawKeyAesGcmCipherProvider()
+        val vault = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
         val clock = ServerTimeClock({ 1_750_000_000_000L })
 

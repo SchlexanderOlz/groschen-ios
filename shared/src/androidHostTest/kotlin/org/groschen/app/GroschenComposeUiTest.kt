@@ -1,5 +1,6 @@
 package org.groschen.app
 
+import kotlinx.io.files.Path
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -24,7 +25,7 @@ import org.groschen.spar.identity.IdentityLifecycleManager
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +48,7 @@ class GroschenComposeUiTest {
 
         val aesKey = "0123456789ABCDEF0123456789ABCDEF"
         val pepper = "PEPPER_16_CHARS!"
-        val vault = EncryptedFileCredentialVault(File(tempDir, "vault.bin"), JvmAesGcmCipherProvider())
+        val vault = EncryptedFileCredentialVault(Path(File(tempDir, "vault.bin").path), RawKeyAesGcmCipherProvider())
         if (preSeededReadySparCode) {
             val encSecret = SparCodeGenerator.encryptUserSecretForTesting(
                 plaintextSecret = "UI_TEST_SPAR_SECRET_123",
@@ -83,7 +84,7 @@ class GroschenComposeUiTest {
         })
         val sparId = SparIdServiceClient(http) { cfg }
         val promoSvc = SparPromotionsService(http, { cfg }, clock)
-        val promoRepo = PromotionIntelligenceRepository(File(tempDir, "promos.json"), promoSvc, clock)
+        val promoRepo = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), promoSvc, clock)
         val container = GroschenAppContainer(
             serverClock = clock,
             sparCodeGenerator = codeGen,

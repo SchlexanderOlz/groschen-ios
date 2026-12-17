@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.io.files.Path
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,7 +37,7 @@ import org.groschen.spar.identity.IdentityLifecycleManager
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
 import org.junit.After
 import org.junit.Test
@@ -73,7 +74,7 @@ class GroschenViewModelCancellationTest {
             val clock = ServerTimeClock({ 1_796_905_365_000L })
             val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
             val diagnostics = ResearchDiagnosticRecorder()
-            val vault = EncryptedFileCredentialVault(File(tempDir, "vault.bin"), JvmAesGcmCipherProvider())
+            val vault = EncryptedFileCredentialVault(Path(File(tempDir, "vault.bin").path), RawKeyAesGcmCipherProvider())
             vault.save(
                 StoredVaultPayload(
                     localIdentityRecordId = "rec-1",
@@ -115,7 +116,7 @@ class GroschenViewModelCancellationTest {
                 sparHttpClient = http,
                 sparIdClient = SparIdServiceClient(http) { identity.effectiveInteropConfig() },
                 promotionsService = service,
-                promotionsRepository = PromotionIntelligenceRepository(File(tempDir, "promos.json"), service, clock),
+                promotionsRepository = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), service, clock),
                 receiptSyncCoordinator = ReceiptSyncCoordinator(service, ledger, identity),
             )
             val vm = GroschenViewModel(container, ioDispatcher = dispatcher, autoResumeOnStart = false)

@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.io.files.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,7 +26,7 @@ import org.groschen.spar.auth.SparTokenManager
 import org.groschen.spar.auth.TokenRefreshException
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
 import org.junit.After
 import org.junit.Before
@@ -96,7 +97,7 @@ class IdentityLockOrderTest {
         }
 
     private fun manager(payload: StoredVaultPayload, counters: Counters, jwtErrors: List<String> = emptyList()): IdentityLifecycleManager {
-        val vault = EncryptedFileCredentialVault(File(dir, "vault.enc"), JvmAesGcmCipherProvider())
+        val vault = EncryptedFileCredentialVault(Path(File(dir, "vault.enc").path), RawKeyAesGcmCipherProvider())
         vault.save(payload)
         val cdc = SapCdcClient({ cfg }, clock, transport = cdcTransport(counters, jwtErrors))
         return IdentityLifecycleManager(vault, cfg, clock, cdc, null, { 1_750_000_000_000L })

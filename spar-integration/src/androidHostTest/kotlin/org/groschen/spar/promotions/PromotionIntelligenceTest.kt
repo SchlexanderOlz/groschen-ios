@@ -5,6 +5,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
+import kotlinx.io.files.Path
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -185,7 +186,7 @@ class PromotionIntelligenceTest {
 
         val service = SparPromotionsService(http, { cfg }, clock)
         val tempDir = Files.createTempDirectory("groschen-promo-test").toFile()
-        val repo = PromotionIntelligenceRepository(File(tempDir, "promos.json"), service, clock)
+        val repo = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), service, clock)
 
         // 1. Initial refresh
         val state1 = repo.refreshAllForIdentity("cdc-p1", "ID-TEST0001")
@@ -258,6 +259,10 @@ class PromotionIntelligenceTest {
         assertThat(updatedProps.promoAutoRedemption).isFalse()
         assertThat(updatedProps.numberOfSelectedJokers).isEqualTo(3)
 
+
+        // 6. What the refreshes persisted reads back as the very same archive
+        val reopened = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), service, clock)
+        assertThat(reopened.state.value).isEqualTo(repo.state.value)
         tempDir.deleteRecursively()
     }
 

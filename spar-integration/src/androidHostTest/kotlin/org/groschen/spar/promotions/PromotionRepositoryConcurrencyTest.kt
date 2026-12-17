@@ -7,6 +7,7 @@ import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.io.files.Path
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -80,7 +81,7 @@ class PromotionRepositoryConcurrencyTest {
             transport = transport,
         )
         val service = SparPromotionsService(http, { cfg }, clock)
-        return PromotionIntelligenceRepository(File(dir, "promos.json"), service, clock, ioContext = ioDispatcher)
+        return PromotionIntelligenceRepository(Path(File(dir, "promos.json").path), service, clock, ioContext = ioDispatcher)
     }
 
     private val jokersJson = """

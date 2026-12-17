@@ -5,6 +5,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
+import kotlinx.io.files.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
@@ -36,7 +37,7 @@ import org.groschen.spar.identity.IdentityLifecycleManager
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.junit.After
 import org.junit.Test
 
@@ -94,7 +95,7 @@ class GroschenAppIntegrationTest {
             sparNetworkEnabled = true,
         )
 
-        val vault = EncryptedFileCredentialVault(File(tempDir, "vault.bin"), JvmAesGcmCipherProvider())
+        val vault = EncryptedFileCredentialVault(Path(File(tempDir, "vault.bin").path), RawKeyAesGcmCipherProvider())
         val bridge = object : IdentityArchiveBridge {
             override suspend fun upsertIdentityHistory(record: IdentityHistoryRecord) {
                 ledgerRepo.upsertIdentityHistory(record)
@@ -193,7 +194,7 @@ class GroschenAppIntegrationTest {
         )
         val sparIdClient = SparIdServiceClient(sparHttp) { idMgrRef.effectiveInteropConfig() }
         val promoService = SparPromotionsService(sparHttp, { idMgrRef.effectiveInteropConfig() }, clock)
-        val promoRepo = PromotionIntelligenceRepository(File(tempDir, "promos.json"), promoService, clock)
+        val promoRepo = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), promoService, clock)
         val receiptCoordinator = ReceiptSyncCoordinator(promoService, ledgerRepo, idMgrRef)
 
         val container = GroschenAppContainer(

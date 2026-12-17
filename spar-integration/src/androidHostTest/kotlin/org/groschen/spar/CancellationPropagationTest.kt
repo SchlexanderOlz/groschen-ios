@@ -8,6 +8,7 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
+import kotlinx.io.files.Path
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -35,7 +36,7 @@ import org.groschen.spar.identity.IdentityLifecycleManager
 import org.groschen.spar.promotions.PromotionIntelligenceRepository
 import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
-import org.groschen.spar.vault.JvmAesGcmCipherProvider
+import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
 import org.junit.After
 import org.junit.Before
@@ -161,9 +162,9 @@ class CancellationPropagationTest {
         userSecret = "iv]cipher",
     )
 
-    private val cipher = JvmAesGcmCipherProvider()
+    private val cipher = RawKeyAesGcmCipherProvider()
 
-    private fun vault() = EncryptedFileCredentialVault(File(dir, "vault.enc"), cipher)
+    private fun vault() = EncryptedFileCredentialVault(Path(File(dir, "vault.enc").path), cipher)
 
     private class RecordingBridge : IdentityArchiveBridge {
         val statusUpdates = mutableListOf<IdentityArchiveStatus>()
@@ -429,7 +430,7 @@ class CancellationPropagationTest {
             },
         )
         val repo = PromotionIntelligenceRepository(
-            File(dir, "promos.json"),
+            Path(File(dir, "promos.json").path),
             SparPromotionsService(http, { cfg }, clock),
             clock,
         )

@@ -96,6 +96,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.atomicfu)
+                api(libs.kotlinx.io.core)
                 api(libs.ktor.client.core)
                 implementation(libs.cryptography.core)
                 implementation(libs.cryptography.provider.optimal)
