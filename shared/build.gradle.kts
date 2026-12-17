@@ -45,18 +45,20 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.serialization.json)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+            implementation(libs.kotlinx.coroutines.test)
+        }
         androidMain.dependencies {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.activity.compose)
             implementation(libs.androidx.work.runtime.ktx)
 
-            // Temporary: the icons come from the Material set until they are copied into the project (task 28).
-            implementation(libs.compose.material.icons.extended)
-
             implementation(libs.kotlinx.coroutines.android)
         }
         getByName("androidHostTest").dependencies {
             implementation(libs.junit)
+            implementation(libs.kotlin.test.junit)
             implementation(libs.google.truth)
             implementation(libs.turbine)
             implementation(libs.robolectric)

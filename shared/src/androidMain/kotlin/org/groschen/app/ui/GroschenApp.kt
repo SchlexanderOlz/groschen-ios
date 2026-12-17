@@ -1,12 +1,6 @@
 package org.groschen.app.ui
 
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocalOffer
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,6 +20,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.screens.BenefitsScreen
 import org.groschen.app.ui.screens.DashboardScreen
 import org.groschen.app.ui.screens.DeveloperModeScreen
@@ -40,11 +35,11 @@ enum class GroschenDestination(
     val icon: ImageVector?,
     val showInBottomBar: Boolean,
 ) {
-    DASHBOARD("dashboard", "Start", Icons.Default.Home, true),
-    SPAR_CODE("spar_code", "Code", Icons.Default.QrCode2, true),
-    BENEFITS("benefits", "Vorteile", Icons.Default.LocalOffer, true),
-    SAVINGS("savings", "Sparbuch", Icons.Default.AccountBalanceWallet, true),
-    RECEIPTS("receipts", "Bons", Icons.AutoMirrored.Filled.ReceiptLong, true),
+    DASHBOARD("dashboard", "Start", GroschenIcons.Home, true),
+    SPAR_CODE("spar_code", "Code", GroschenIcons.QrCode2, true),
+    BENEFITS("benefits", "Vorteile", GroschenIcons.LocalOffer, true),
+    SAVINGS("savings", "Sparbuch", GroschenIcons.AccountBalanceWallet, true),
+    RECEIPTS("receipts", "Bons", GroschenIcons.ReceiptLong, true),
     IDENTITY_SETTINGS("identity_settings", "Identität", null, false),
     DEV_MODE("dev_mode", "Diagnose", null, false),
 }

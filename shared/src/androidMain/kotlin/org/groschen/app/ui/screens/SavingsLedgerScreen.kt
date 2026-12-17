@@ -16,11 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -59,6 +54,7 @@ import org.groschen.app.ui.components.toDisplayLabel
 import org.groschen.app.ui.dialogs.AddSavingsEntryDialog
 import org.groschen.app.ui.dialogs.CorrectionEntryDialog
 import org.groschen.app.ui.dialogs.PasteBackupJsonDialog
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusSuccess
 import org.groschen.core.ledger.LedgerAnalyticsEngine
@@ -151,7 +147,7 @@ fun SavingsLedgerScreen(
                     )
                 }
                 Button(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(GroschenIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Neu")
                 }
@@ -400,7 +396,7 @@ private fun SavingsBackupTab(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = onExportFile) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(GroschenIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Speichern")
                         }
@@ -410,7 +406,7 @@ private fun SavingsBackupTab(
                     }
                     if (!lastExportedJson.isNullOrBlank()) {
                         OutlinedButton(onClick = { onCopyExport(lastExportedJson) }) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(GroschenIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Kopieren")
                         }
@@ -435,7 +431,7 @@ private fun SavingsBackupTab(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(onClick = onImportFile) {
-                            Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(GroschenIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Datei wählen")
                         }

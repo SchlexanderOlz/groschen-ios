@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -53,6 +48,7 @@ import org.groschen.app.ui.components.toDisplayLabel
 import org.groschen.app.ui.dialogs.JokerDetailDialog
 import org.groschen.app.ui.dialogs.OfficialJokerTermsDialog
 import org.groschen.app.ui.dialogs.VoucherDetailDialog
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusSuccess
 import org.groschen.app.ui.theme.StatusWarning
@@ -117,7 +113,7 @@ fun BenefitsScreen(
                 if (isRefreshing) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 } else {
-                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(GroschenIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(6.dp))
                 Text("Laden")
@@ -136,7 +132,7 @@ fun BenefitsScreen(
                     modifier = Modifier.padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Schedule, contentDescription = null, tint = StatusWarning)
+                    Icon(GroschenIcons.Schedule, contentDescription = null, tint = StatusWarning)
                     Spacer(Modifier.width(8.dp))
                     Text(expiringAlerts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium)
                 }
@@ -205,7 +201,7 @@ private fun JokersTab(
         if (hasTerms) {
             item {
                 TextButton(onClick = onOpenTerms) {
-                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(GroschenIcons.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Joker-Bedingungen anzeigen")
                 }
@@ -303,7 +299,7 @@ private fun VouchersTab(
                 value = query,
                 onValueChange = onQueryChange,
                 label = { Text("Suchen") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                leadingIcon = { Icon(GroschenIcons.Search, contentDescription = null) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )

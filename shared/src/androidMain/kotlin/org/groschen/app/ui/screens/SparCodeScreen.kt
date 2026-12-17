@@ -24,14 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.NoEncryption
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,6 +61,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.CheckoutCardSurface
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusWarning
@@ -167,7 +160,7 @@ fun SparCodeScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Default.WarningAmber, contentDescription = null, tint = StatusWarning)
+                        Icon(GroschenIcons.WarningAmber, contentDescription = null, tint = StatusWarning)
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = "Der SPAR-Code ändert sich alle 15 Sekunden. Screenshots funktionieren an der Kassa nicht.",
@@ -410,20 +403,20 @@ private fun CheckoutUnavailableCard(
 ) {
     val ui = when (readiness) {
         SparCodeReadiness.IntegrationDisabled -> UnavailableStateUi(
-            icon = Icons.Default.NoEncryption,
+            icon = GroschenIcons.NoEncryption,
             title = "Offline-Modus aktiv",
             message = "Aktiviere die SPAR-Verbindung in den Einstellungen, um den SPAR-Code anzuzeigen.",
             showReauth = false,
         )
         is SparCodeReadiness.SessionInvalid -> UnavailableStateUi(
-            icon = Icons.Default.ErrorOutline,
+            icon = GroschenIcons.ErrorOutline,
             title = "Sitzung abgelaufen",
             message = "Bitte melde dich erneut an, damit ein aktueller SPAR-Code erstellt werden kann.",
             showReauth = true,
             isError = true,
         )
         is SparCodeReadiness.NotAuthenticated -> UnavailableStateUi(
-            icon = Icons.Default.Lock,
+            icon = GroschenIcons.Lock,
             title = when (readiness.lifecycleState) {
                 AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED -> "Abgemeldet"
                 AuthLifecycleState.ONBOARDING_RECOVERY_PENDING -> "Einrichtung unvollständig"
@@ -433,19 +426,19 @@ private fun CheckoutUnavailableCard(
             showReauth = readiness.lifecycleState == AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED,
         )
         SparCodeReadiness.MissingSparId -> UnavailableStateUi(
-            icon = Icons.Default.WarningAmber,
+            icon = GroschenIcons.WarningAmber,
             title = "SPAR-ID fehlt",
             message = "Dein Konto ist angemeldet, aber die SPAR-ID konnte noch nicht geladen werden.",
             showReauth = true,
         )
         is SparCodeReadiness.MissingTotpInteropConfig -> UnavailableStateUi(
-            icon = Icons.Default.Key,
+            icon = GroschenIcons.Key,
             title = "Code-Schlüssel fehlen",
             message = "Kundennummer ${readiness.displayAuid} ist vorhanden. Hinterlege den TOTP AES-Key und Pepper in den Einstellungen.",
             showReauth = false,
         )
         is SparCodeReadiness.CryptoVerificationFailed -> UnavailableStateUi(
-            icon = Icons.Default.ErrorOutline,
+            icon = GroschenIcons.ErrorOutline,
             title = "Entschlüsselung fehlgeschlagen",
             message = "Prüfe den TOTP AES-Key in den Einstellungen.",
             showReauth = false,
@@ -485,13 +478,13 @@ private fun CheckoutUnavailableCard(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (ui.showReauth) {
                     Button(onClick = onReauthenticate) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(GroschenIcons.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Anmelden")
                     }
                 }
                 Button(onClick = onOpenIdentitySettings) {
-                    Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(GroschenIcons.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Einstellungen")
                 }

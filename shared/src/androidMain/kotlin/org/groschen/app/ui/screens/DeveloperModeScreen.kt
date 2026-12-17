@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -30,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.groschen.app.ui.components.EmptyPlaceholder
 import org.groschen.app.ui.components.SmallTag
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusSuccess
 import org.groschen.app.ui.theme.StatusWarning
@@ -50,12 +48,12 @@ fun DeveloperModeScreen(
                 title = { Text("Entwicklermodus") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        Icon(GroschenIcons.ArrowBack, contentDescription = "Zurück")
                     }
                 },
                 actions = {
                     IconButton(onClick = onClearLogs) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = "Leeren")
+                        Icon(GroschenIcons.DeleteSweep, contentDescription = "Leeren")
                     }
                 },
             )

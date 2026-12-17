@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +38,7 @@ import org.groschen.app.ui.components.SmallTag
 import org.groschen.app.ui.components.formatEuroCents
 import org.groschen.app.ui.dialogs.ManualReceiptDialog
 import org.groschen.app.ui.dialogs.ReceiptDetailDialog
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.StatusSuccess
 import org.groschen.app.ui.theme.StatusWarning
 import org.groschen.core.model.ArchivedReceiptRecord
@@ -89,7 +87,7 @@ fun ReceiptsScreen(
                     if (isSyncing) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                     } else {
-                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(GroschenIcons.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(6.dp))
                     Text("Abrufen")
@@ -98,7 +96,7 @@ fun ReceiptsScreen(
                     onClick = { showAddDialog = true },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(GroschenIcons.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Erfassen")
                 }

@@ -15,12 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,6 +38,7 @@ import org.groschen.app.ui.components.SectionHeader
 import org.groschen.app.ui.components.SmallTag
 import org.groschen.app.ui.components.formatEuroCents
 import org.groschen.app.ui.components.toDisplayLabel
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.AlpinePine700
 import org.groschen.app.ui.theme.MintedGold300
 import org.groschen.app.ui.theme.StatusDanger
@@ -91,14 +86,14 @@ fun DashboardScreen(
                 Row {
                     if (identityStatus.hasActiveCdcSession && identityStatus.sparNetworkEnabled) {
                         IconButton(onClick = onRefreshPromotions, enabled = !isRefreshing) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren")
+                            Icon(GroschenIcons.Refresh, contentDescription = "Aktualisieren")
                         }
                     }
                     IconButton(onClick = onOpenDevMode) {
-                        Icon(Icons.Default.BugReport, contentDescription = "Entwicklermodus")
+                        Icon(GroschenIcons.BugReport, contentDescription = "Entwicklermodus")
                     }
                     IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Default.Settings, contentDescription = "Einstellungen")
+                        Icon(GroschenIcons.Settings, contentDescription = "Einstellungen")
                     }
                 }
             }
@@ -140,7 +135,7 @@ fun DashboardScreen(
                                 contentColor = Color(0xFF1D1505),
                             ),
                         ) {
-                            Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(GroschenIcons.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text("An der Kassa zeigen", fontWeight = FontWeight.SemiBold)
                         }
@@ -169,7 +164,7 @@ fun DashboardScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         TextButton(onClick = onOpenSavings) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(GroschenIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("Eintragen")
                         }

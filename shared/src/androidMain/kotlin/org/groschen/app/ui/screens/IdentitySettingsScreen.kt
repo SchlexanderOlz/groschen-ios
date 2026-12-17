@@ -14,14 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,6 +49,7 @@ import org.groschen.app.ui.dialogs.ArchiveWipeConfirmDialog
 import org.groschen.app.ui.dialogs.InteropKeysDialog
 import org.groschen.app.ui.dialogs.LocalResetConfirmDialog
 import org.groschen.app.ui.dialogs.RemoteDeleteConfirmDialog
+import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusWarning
 import org.groschen.core.model.AuthLifecycleState
@@ -96,12 +89,12 @@ fun IdentitySettingsScreen(
                 title = { Text("Einstellungen") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        Icon(GroschenIcons.ArrowBack, contentDescription = "Zurück")
                     }
                 },
                 actions = {
                     IconButton(onClick = onOpenDevMode) {
-                        Icon(Icons.Default.BugReport, contentDescription = "Entwicklermodus")
+                        Icon(GroschenIcons.BugReport, contentDescription = "Entwicklermodus")
                     }
                 },
             )
@@ -161,7 +154,7 @@ fun IdentitySettingsScreen(
                                 enabled = !isBusy && identityStatus.sparNetworkEnabled && identityStatus.hasCdcInteropConfigured,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(GroschenIcons.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Anonymes Konto einrichten")
                             }
@@ -192,7 +185,7 @@ fun IdentitySettingsScreen(
                                 enabled = !isBusy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(GroschenIcons.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Abmelden")
                             }
@@ -204,7 +197,7 @@ fun IdentitySettingsScreen(
                                 enabled = !isBusy,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(GroschenIcons.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Lokales Konto zurücksetzen")
                             }
@@ -242,7 +235,7 @@ fun IdentitySettingsScreen(
                             onClick = { showInteropKeysDialog = true },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(GroschenIcons.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             val cdcStatus = if (interopConfig.hasCdcCredentialsConfigured) "OK" else "fehlt"
                             val totpStatus = if (interopConfig.hasTotpCryptoConfigured) "OK" else "fehlt"
@@ -297,7 +290,7 @@ fun IdentitySettingsScreen(
                             enabled = !isBusy,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = null, tint = StatusDanger)
+                            Icon(GroschenIcons.DeleteForever, contentDescription = null, tint = StatusDanger)
                             Spacer(Modifier.width(8.dp))
                             Text("SPAR-Konto bei SPAR löschen", color = StatusDanger)
                         }
@@ -306,7 +299,7 @@ fun IdentitySettingsScreen(
                         onClick = { showArchiveWipeDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = StatusDanger)
+                        Icon(GroschenIcons.DeleteForever, contentDescription = null, tint = StatusDanger)
                         Spacer(Modifier.width(8.dp))
                         Text("Lokales Sparbuch löschen", color = StatusDanger)
                     }
