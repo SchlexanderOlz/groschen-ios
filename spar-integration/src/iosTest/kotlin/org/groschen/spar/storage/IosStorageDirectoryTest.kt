@@ -10,6 +10,7 @@ import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSFilePosixPermissions
+import platform.Foundation.NSFileProtectionComplete
 import platform.Foundation.NSFileProtectionKey
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
@@ -43,9 +44,15 @@ class IosStorageDirectoryTest {
             writeStoredFileAtomically(file, ByteArray(8) { it.toByte() }, ownerOnly = true)
             val attributes = NSFileManager.defaultManager.attributesOfItemAtPath(file.toString(), null)
             assertEquals(384L, (attributes?.get(NSFilePosixPermissions) as? NSNumber)?.longValue)
-            assertTrue(attributes?.containsKey(NSFileProtectionKey) == true)
         } finally {
             SystemFileSystem.delete(file, mustExist = false)
         }
+    }
+
+    /** The simulator has no data protection and never reports the attribute, so this checks what is asked for. */
+    @Test
+    fun `every stored file asks to be unreadable while the phone is locked`() {
+        assertEquals<Any?>(NSFileProtectionComplete, storedFileAttributes(ownerOnly = true)[NSFileProtectionKey])
+        assertEquals<Any?>(NSFileProtectionComplete, storedFileAttributes(ownerOnly = false)[NSFileProtectionKey])
     }
 }

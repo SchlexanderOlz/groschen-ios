@@ -18,11 +18,14 @@ import platform.Foundation.NSNumber
 
 private const val OWNER_ONLY_MODE = 384L // 0600
 
+/** What every stored file gets: unreadable while the phone is locked, and 0600 for [ownerOnly] files. */
+internal fun storedFileAttributes(ownerOnly: Boolean): Map<Any?, Any?> = buildMap {
+    put(NSFileProtectionKey, NSFileProtectionComplete)
+    if (ownerOnly) put(NSFilePosixPermissions, NSNumber(long = OWNER_ONLY_MODE))
+}
+
 internal actual fun hardenStoredFile(path: Path, ownerOnly: Boolean) {
-    val attributes = buildMap<Any?, Any?> {
-        put(NSFileProtectionKey, NSFileProtectionComplete)
-        if (ownerOnly) put(NSFilePosixPermissions, NSNumber(long = OWNER_ONLY_MODE))
-    }
+    val attributes = storedFileAttributes(ownerOnly)
     memScoped {
         val error = alloc<ObjCObjectVar<NSError?>>()
         NSFileManager.defaultManager.setAttributes(attributes, ofItemAtPath = path.toString(), error = error.ptr)
