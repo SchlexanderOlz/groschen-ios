@@ -1,12 +1,10 @@
 package org.groschen.core.barcode
 
-import java.nio.ByteBuffer
-import java.nio.charset.StandardCharsets
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.Mac
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
+import dev.whyoleg.cryptography.CryptographyProvider
+import dev.whyoleg.cryptography.DelicateCryptographyApi
+import dev.whyoleg.cryptography.algorithms.AES
+import dev.whyoleg.cryptography.algorithms.HMAC
+import dev.whyoleg.cryptography.algorithms.SHA1
 import org.groschen.core.model.AuthLifecycleState
 import org.groschen.core.model.Redactor
 import org.groschen.core.model.SparCodeReadiness
@@ -56,7 +54,7 @@ class SparCodeGenerator(
         if (auid.isNullOrBlank() || encryptedUserSecret.isNullOrBlank()) {
             return SparCodeReadiness.MissingSparId
         }
-        if (aesKeyUtf8.toByteArray(StandardCharsets.UTF_8).size != EXPECTED_AES_KEY_BYTES ||
+        if (aesKeyUtf8.toJvmCompatibleUtf8().size != EXPECTED_AES_KEY_BYTES ||
             pepperUtf8.length != EXPECTED_PEPPER_LENGTH
         ) {
             return SparCodeReadiness.MissingTotpInteropConfig(displayAuid = auid)
@@ -98,10 +96,11 @@ class SparCodeGenerator(
         const val TOTP_STEP_MILLIS = 15_000L
         const val EXPECTED_AES_KEY_BYTES = 32
         const val EXPECTED_PEPPER_LENGTH = 16
-        private const val GCM_TAG_BITS = 128
 
+        // The SPAR protocol fixes the IV (taken from the envelope) and HMAC-SHA1: both are "delicate" in the library.
+        @OptIn(DelicateCryptographyApi::class)
         fun decryptUserSecret(encryptedUserSecret: String, aesKeyUtf8: String): String {
-            val keyBytes = aesKeyUtf8.toByteArray(StandardCharsets.UTF_8)
+            val keyBytes = aesKeyUtf8.toJvmCompatibleUtf8()
             if (keyBytes.size != EXPECTED_AES_KEY_BYTES) {
                 throw SparCodeCryptoException("SPAR-Code AES-GCM key must be exactly 32 UTF-8 bytes.")
             }
@@ -110,45 +109,31 @@ class SparCodeGenerator(
                 throw SparCodeCryptoException("Malformed userSecret format (expected '<iv_b64>]<cipher_b64>').")
             }
             val iv = try {
-                Base64.getDecoder().decode(parts[0].trim())
+                StrictBase64.decode(parts[0].trim())
             } catch (exc: Exception) {
                 throw SparCodeCryptoException("Invalid Base64 IV in userSecret.", exc)
             }
             val cipherAndTag = try {
-                Base64.getDecoder().decode(parts[1].trim())
+                StrictBase64.decode(parts[1].trim())
             } catch (exc: Exception) {
                 throw SparCodeCryptoException("Invalid Base64 ciphertext in userSecret.", exc)
             }
 
             val plaintextBytes = try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(
-                    Cipher.DECRYPT_MODE,
-                    SecretKeySpec(keyBytes, "AES"),
-                    GCMParameterSpec(GCM_TAG_BITS, iv),
-                )
-                cipher.doFinal(cipherAndTag)
+                // AES-GCM with the IV from the envelope and the default 128-bit tag at the end of the ciphertext.
+                CryptographyProvider.Default.get(AES.GCM).keyDecoder()
+                    .decodeFromByteArrayBlocking(AES.Key.Format.RAW, keyBytes)
+                    .cipher()
+                    .decryptWithIvBlocking(iv, cipherAndTag)
             } catch (exc: Exception) {
                 throw SparCodeCryptoException("AES-GCM authentication/decryption of userSecret failed.", exc)
             }
 
-            val secret = plaintextBytes.toString(StandardCharsets.UTF_8)
+            val secret = plaintextBytes.decodeToString()
             if (secret.length < 4) {
                 throw SparCodeCryptoException("Decrypted userSecret is unexpectedly shorter than 4 characters.")
             }
             return secret
-        }
-
-        /**
-         * Helper for unit tests to encrypt a plaintext secret in the exact `"<iv_b64>]<cipher_b64>"` envelope.
-         */
-        fun encryptUserSecretForTesting(plaintextSecret: String, aesKeyUtf8: String, ivBytes: ByteArray): String {
-            val keyBytes = aesKeyUtf8.toByteArray(StandardCharsets.UTF_8)
-            require(keyBytes.size == EXPECTED_AES_KEY_BYTES) { "Expected 32-byte key" }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(keyBytes, "AES"), GCMParameterSpec(GCM_TAG_BITS, ivBytes))
-            val ct = cipher.doFinal(plaintextSecret.toByteArray(StandardCharsets.UTF_8))
-            return Base64.getEncoder().encodeToString(ivBytes) + "]" + Base64.getEncoder().encodeToString(ct)
         }
 
         fun interleavePepper(plaintextSecret: String, pepper16: String): ByteArray {
@@ -164,16 +149,20 @@ class SparCodeGenerator(
                 append(plaintextSecret, 4, plaintextSecret.length)
                 append(pepper16, 4, EXPECTED_PEPPER_LENGTH)
             }
-            return combined.toByteArray(StandardCharsets.UTF_8)
+            return combined.toJvmCompatibleUtf8()
         }
 
+        @OptIn(DelicateCryptographyApi::class)
         fun compute15SecondTotp(interleavedKeyBytes: ByteArray, nowEpochMillis: Long): TotpWindowResult {
-            val counter = Math.floorDiv(nowEpochMillis, TOTP_STEP_MILLIS)
-            val counterBytes = ByteBuffer.allocate(8).putLong(counter).array()
+            val counter = nowEpochMillis.floorDiv(TOTP_STEP_MILLIS)
+            // The 8-byte big-endian counter of RFC 4226.
+            val counterBytes = ByteArray(8) { index -> (counter ushr (56 - 8 * index)).toByte() }
 
-            val mac = Mac.getInstance("HmacSHA1")
-            mac.init(SecretKeySpec(interleavedKeyBytes, "HmacSHA1"))
-            val digest = mac.doFinal(counterBytes)
+            val digest = CryptographyProvider.Default.get(HMAC)
+                .keyDecoder(SHA1)
+                .decodeFromByteArrayBlocking(HMAC.Key.Format.RAW, interleavedKeyBytes)
+                .signatureGenerator()
+                .generateSignatureBlocking(counterBytes)
 
             val offset = digest[digest.size - 1].toInt() and 0x0F
             val binary = ((digest[offset].toInt() and 0x7F) shl 24) or
@@ -182,7 +171,7 @@ class SparCodeGenerator(
                 (digest[offset + 3].toInt() and 0xFF)
 
             val codeInt = binary % 1_000_000
-            val totp6 = "%06d".format(codeInt)
+            val totp6 = codeInt.toString().padStart(6, '0')
             val validUntilMs = (counter + 1L) * TOTP_STEP_MILLIS - 1L
             val remainingMs = maxOf(0L, validUntilMs - nowEpochMillis)
 
