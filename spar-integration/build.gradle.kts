@@ -1,5 +1,6 @@
 import java.io.StringReader
 import java.util.Properties
+import org.gradle.work.DisableCachingByDefault
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -14,7 +15,7 @@ plugins {
  * The values come from the untracked `local.properties` (zero extracted keys in tracked source) and end up
  * only in this module's build directory. The task never logs them.
  */
-@CacheableTask
+@DisableCachingByDefault(because = "The output contains local keys")
 abstract class GenerateGroschenBuildConfig : DefaultTask() {
     @get:Input
     @get:Optional
