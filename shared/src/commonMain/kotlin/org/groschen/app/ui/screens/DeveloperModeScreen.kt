@@ -36,7 +36,7 @@ import org.groschen.core.model.ViennaTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DeveloperModeScreen(
+internal fun DeveloperModeScreen(
     tokenStatusSummary: String,
     entries: List<ResearchApiLogEntry>,
     onBack: () -> Unit,

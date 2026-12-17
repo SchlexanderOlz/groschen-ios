@@ -26,7 +26,7 @@ import platform.UIKit.UIWindowScene
  * for the whole phone, so it must never stay raised while another app is in front.
  */
 @Composable
-actual fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit) {
+internal actual fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit) {
     val currentOnScreenCaptured by rememberUpdatedState(onScreenCaptured)
     val lock = remember {
         CheckoutScreenLock(

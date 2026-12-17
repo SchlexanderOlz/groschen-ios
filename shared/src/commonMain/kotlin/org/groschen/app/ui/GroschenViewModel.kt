@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalObjCRefinement::class)
+
 package org.groschen.app.ui
 
 import androidx.lifecycle.ViewModel
@@ -5,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 import kotlin.reflect.KClass
 import kotlin.time.Clock
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,6 +42,7 @@ import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.identity.IdentityStatusSnapshot
 import org.groschen.spar.promotions.PromotionArchiveState
 
+@HiddenFromObjC
 data class UiOperationState(
     val isRefreshingPromotions: Boolean = false,
     val isSyncingReceipts: Boolean = false,
@@ -49,6 +54,7 @@ data class UiOperationState(
     val lastBackupImportResult: LedgerBackupImportResult? = null,
 )
 
+@HiddenFromObjC
 class GroschenViewModel(
     private val container: GroschenAppContainer,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,

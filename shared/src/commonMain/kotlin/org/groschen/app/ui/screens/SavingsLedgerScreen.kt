@@ -61,7 +61,7 @@ import org.groschen.core.model.SavingsLedgerEntry
 import org.groschen.core.model.ViennaTime
 
 @Composable
-fun SavingsLedgerScreen(
+internal fun SavingsLedgerScreen(
     summary: LedgerSnapshotSummary,
     entries: List<SavingsLedgerEntry>,
     lastExportedJson: String?,

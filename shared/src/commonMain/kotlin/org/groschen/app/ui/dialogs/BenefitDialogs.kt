@@ -22,7 +22,7 @@ import org.groschen.core.model.JokerBenefit
 import org.groschen.core.model.VoucherBenefit
 
 @Composable
-fun JokerDetailDialog(
+internal fun JokerDetailDialog(
     joker: JokerBenefit,
     isLoading: Boolean,
     onDismiss: () -> Unit,
@@ -66,7 +66,7 @@ fun JokerDetailDialog(
 }
 
 @Composable
-fun VoucherDetailDialog(
+internal fun VoucherDetailDialog(
     voucher: VoucherBenefit,
     isLoading: Boolean,
     onDismiss: () -> Unit,
@@ -113,7 +113,7 @@ fun VoucherDetailDialog(
 }
 
 @Composable
-fun OfficialJokerTermsDialog(
+internal fun OfficialJokerTermsDialog(
     termsText: String,
     onDismiss: () -> Unit,
 ) {

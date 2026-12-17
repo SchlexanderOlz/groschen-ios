@@ -20,7 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun SectionHeader(
+internal fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
 ) {
@@ -34,7 +34,7 @@ fun SectionHeader(
 }
 
 @Composable
-fun EmptyPlaceholder(
+internal fun EmptyPlaceholder(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
@@ -60,7 +60,7 @@ fun EmptyPlaceholder(
 }
 
 @Composable
-fun SmallTag(
+internal fun SmallTag(
     label: String,
     color: Color,
     modifier: Modifier = Modifier,
@@ -80,7 +80,7 @@ fun SmallTag(
 }
 
 @Composable
-fun KeyValueLine(
+internal fun KeyValueLine(
     label: String,
     value: String,
     modifier: Modifier = Modifier,

@@ -31,7 +31,7 @@ import org.groschen.core.model.SavingsLedgerEntry
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AddSavingsEntryDialog(
+internal fun AddSavingsEntryDialog(
     onDismiss: () -> Unit,
     onSave: (amount: String, category: BenefitCategory, store: String, promo: String, bonRef: String, notes: String) -> Unit,
 ) {
@@ -107,7 +107,7 @@ fun AddSavingsEntryDialog(
 }
 
 @Composable
-fun CorrectionEntryDialog(
+internal fun CorrectionEntryDialog(
     entry: SavingsLedgerEntry,
     currentEffectiveCents: Long,
     onDismiss: () -> Unit,
@@ -162,7 +162,7 @@ fun CorrectionEntryDialog(
 }
 
 @Composable
-fun PasteBackupJsonDialog(
+internal fun PasteBackupJsonDialog(
     onDismiss: () -> Unit,
     onImport: (String) -> Unit,
 ) {

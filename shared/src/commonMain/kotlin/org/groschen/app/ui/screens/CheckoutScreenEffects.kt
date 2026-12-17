@@ -12,4 +12,4 @@ import androidx.compose.runtime.Composable
  * the app leaves the foreground and applied again when it returns.
  */
 @Composable
-expect fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit)
+internal expect fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit)

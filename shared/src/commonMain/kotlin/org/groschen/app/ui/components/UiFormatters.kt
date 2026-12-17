@@ -11,7 +11,7 @@ import org.groschen.core.model.PromotionChangeKind
 import org.groschen.core.model.SavingsVerificationLevel
 import org.groschen.core.model.ViennaTime
 
-fun AuthLifecycleState.toDisplayLabel(): String = when (this) {
+internal fun AuthLifecycleState.toDisplayLabel(): String = when (this) {
     AuthLifecycleState.UNCONNECTED_GUEST -> "Nicht verbunden"
     AuthLifecycleState.ONBOARDING_RECOVERY_PENDING -> "Einrichtung unvollständig"
     AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED -> "Abgemeldet"
@@ -20,40 +20,40 @@ fun AuthLifecycleState.toDisplayLabel(): String = when (this) {
     AuthLifecycleState.SESSION_EXPIRED_OR_INVALID -> "Sitzung abgelaufen"
 }
 
-fun AccountMode.toDisplayLabel(): String = when (this) {
+internal fun AccountMode.toDisplayLabel(): String = when (this) {
     AccountMode.GUEST -> "Gast (nur lokal)"
     AccountMode.ANONYMOUS -> "Anonymes Konto"
     AccountMode.SIGNED_IN -> "Angemeldetes Konto"
     AccountMode.NOT_VERIFIED -> "Nicht bestätigt"
 }
 
-fun IdentityArchiveStatus.toDisplayLabel(): String = when (this) {
+internal fun IdentityArchiveStatus.toDisplayLabel(): String = when (this) {
     IdentityArchiveStatus.ACTIVE -> "Aktiv"
     IdentityArchiveStatus.LOGGED_OUT -> "Abgemeldet"
     IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET -> "Lokal zurückgesetzt"
     IdentityArchiveStatus.REMOTE_DELETED_BY_USER -> "Gelöscht"
 }
 
-fun BenefitCategory.toDisplayLabel(): String = when (this) {
+internal fun BenefitCategory.toDisplayLabel(): String = when (this) {
     BenefitCategory.JOKER -> "Joker"
     BenefitCategory.VOUCHER -> "Gutschein"
     BenefitCategory.RABATTMARKERL -> "Rabattmarkerl"
     BenefitCategory.MANUAL_OR_OTHER -> "Sonstiges"
 }
 
-fun SavingsVerificationLevel.toDisplayLabel(): String = when (this) {
+internal fun SavingsVerificationLevel.toDisplayLabel(): String = when (this) {
     SavingsVerificationLevel.SERVER_CONFIRMED -> "SPAR-App"
     SavingsVerificationLevel.RECEIPT_DERIVED -> "Kassenbon"
     SavingsVerificationLevel.MANUALLY_ENTERED -> "Manuell"
 }
 
-fun DuplicateDetectionStatus.toDisplayLabel(): String = when (this) {
+internal fun DuplicateDetectionStatus.toDisplayLabel(): String = when (this) {
     DuplicateDetectionStatus.UNIQUE -> "Eindeutig"
     DuplicateDetectionStatus.FLAGGED_POTENTIAL_DUPLICATE -> "Mögliches Duplikat"
     DuplicateDetectionStatus.USER_CONFIRMED_DISTINCT_PURCHASE -> "Bestätigter Einzelkauf"
 }
 
-fun PromotionChangeKind.toDisplayLabel(): String = when (this) {
+internal fun PromotionChangeKind.toDisplayLabel(): String = when (this) {
     PromotionChangeKind.NEWLY_OBSERVED -> "Neu"
     PromotionChangeKind.REDEEMED_SERVER_CONFIRMED -> "Eingelöst"
     PromotionChangeKind.EXPIRED_PAST_VALID_TO -> "Abgelaufen"
@@ -62,26 +62,26 @@ fun PromotionChangeKind.toDisplayLabel(): String = when (this) {
     PromotionChangeKind.SCRATCH_STATE_CHANGED -> "Freigerubbelt"
 }
 
-fun formatEuroCents(cents: Long, currency: String = EuroAmount.DEFAULT_CURRENCY): String =
+internal fun formatEuroCents(cents: Long, currency: String = EuroAmount.DEFAULT_CURRENCY): String =
     EuroAmount(cents, currency).formatAustrian()
 
 /**
  * An amount for a text field: euros, a comma, two digits of cents (`123456` becomes `1234,56`, `-5` becomes `-0,05`).
  * Integer arithmetic only, so the result does not depend on the platform's number formatting or on floating point.
  */
-fun formatCentsForInput(cents: Long): String {
+internal fun formatCentsForInput(cents: Long): String {
     val euros = abs(cents / 100L)
     val restCents = abs(cents % 100L)
     val sign = if (cents < 0L) "-" else ""
     return "$sign$euros,${restCents.toString().padStart(2, '0')}"
 }
 
-fun formatIsoDateTime(iso: String): String =
+internal fun formatIsoDateTime(iso: String): String =
     ViennaTime.parseIsoToInstantOrNull(iso)
         ?.let { ViennaTime.formatViennaDateTime(it.toEpochMilliseconds()) }
         ?: iso
 
-fun formatIsoDateRange(fromIso: String, toIso: String): String {
+internal fun formatIsoDateRange(fromIso: String, toIso: String): String {
     val from = ViennaTime.parseIsoToInstantOrNull(fromIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilliseconds()) } ?: fromIso
     val to = ViennaTime.parseIsoToInstantOrNull(toIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilliseconds()) } ?: toIso
     return "$from – $to"
@@ -96,4 +96,4 @@ private val GERMAN_MONTH_NAMES = listOf(
  * The full German name of [month] (1 = Januar). A fixed list, the same on every platform; on Android the old code
  * asked `java.time` for it, and a test compares the two. A number outside 1..12 is shown as the number.
  */
-fun germanMonthName(month: Int): String = GERMAN_MONTH_NAMES.getOrNull(month - 1) ?: month.toString()
+internal fun germanMonthName(month: Int): String = GERMAN_MONTH_NAMES.getOrNull(month - 1) ?: month.toString()

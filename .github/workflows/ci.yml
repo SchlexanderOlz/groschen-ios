@@ -56,7 +56,7 @@ jobs:
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-
       - name: iOS simulator tests
-        run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test --continue --console=plain
+        run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test :shared:linkDebugFrameworkIosSimulatorArm64 --continue --console=plain
       # A test task without tests is green, too: count them per module.
       - name: iOS test counts
         if: always()

@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * Every icon is a filled 24 dp icon on a 24 x 24 viewport. The three that point in a reading direction
  * (back arrow, logout, receipt) have `autoMirror = true`.
  */
-object GroschenIcons {
+internal object GroschenIcons {
     val AccountBalanceWallet: ImageVector by lazy {
         materialIcon("AccountBalanceWallet") {
             materialPath {

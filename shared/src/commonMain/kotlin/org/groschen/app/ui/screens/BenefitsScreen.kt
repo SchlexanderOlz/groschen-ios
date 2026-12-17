@@ -62,7 +62,7 @@ import org.groschen.spar.identity.IdentityStatusSnapshot
 import org.groschen.spar.promotions.PromotionArchiveState
 
 @Composable
-fun BenefitsScreen(
+internal fun BenefitsScreen(
     identityStatus: IdentityStatusSnapshot,
     promotionsState: PromotionArchiveState,
     nowEpochMs: Long,

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalObjCRefinement::class)
+
 package org.groschen.app.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -11,38 +13,40 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 
 // Original Groschen identity palette: Deep Alpine Pine & Minted Coin Gold
-val AlpinePine900 = Color(0xFF122921)
-val AlpinePine800 = Color(0xFF163329)
-val AlpinePine700 = Color(0xFF1E4638)
-val AlpinePine500 = Color(0xFF2B6450)
-val AlpinePine100 = Color(0xFFD6E9E0)
-val AlpinePine50 = Color(0xFFEDF6F2)
+internal val AlpinePine900 = Color(0xFF122921)
+internal val AlpinePine800 = Color(0xFF163329)
+internal val AlpinePine700 = Color(0xFF1E4638)
+internal val AlpinePine500 = Color(0xFF2B6450)
+internal val AlpinePine100 = Color(0xFFD6E9E0)
+internal val AlpinePine50 = Color(0xFFEDF6F2)
 
-val MintedGold600 = Color(0xFFB37D2B)
-val MintedGold500 = Color(0xFFC9923E)
-val MintedGold300 = Color(0xFFE2B567)
-val MintedGold100 = Color(0xFFF9EED7)
+internal val MintedGold600 = Color(0xFFB37D2B)
+internal val MintedGold500 = Color(0xFFC9923E)
+internal val MintedGold300 = Color(0xFFE2B567)
+internal val MintedGold100 = Color(0xFFF9EED7)
 
-val ParchmentBg = Color(0xFFF7F4EC)
-val ParchmentSurface = Color(0xFFFFFFFF)
-val ParchmentVariant = Color(0xFFECE7DC)
-val InkPrimary = Color(0xFF161D1A)
-val InkSecondary = Color(0xFF47544E)
+internal val ParchmentBg = Color(0xFFF7F4EC)
+internal val ParchmentSurface = Color(0xFFFFFFFF)
+internal val ParchmentVariant = Color(0xFFECE7DC)
+internal val InkPrimary = Color(0xFF161D1A)
+internal val InkSecondary = Color(0xFF47544E)
 
-val DarkBg = Color(0xFF0F1513)
-val DarkSurface = Color(0xFF17201C)
-val DarkSurfaceVariant = Color(0xFF222E29)
-val DarkInkPrimary = Color(0xFFEDF2EE)
-val DarkInkSecondary = Color(0xFFAEBEB5)
+internal val DarkBg = Color(0xFF0F1513)
+internal val DarkSurface = Color(0xFF17201C)
+internal val DarkSurfaceVariant = Color(0xFF222E29)
+internal val DarkInkPrimary = Color(0xFFEDF2EE)
+internal val DarkInkSecondary = Color(0xFFAEBEB5)
 
-val StatusSuccess = Color(0xFF1E7B4D)
-val StatusWarning = Color(0xFFB96F12)
-val StatusDanger = Color(0xFFBA2D2D)
+internal val StatusSuccess = Color(0xFF1E7B4D)
+internal val StatusWarning = Color(0xFFB96F12)
+internal val StatusDanger = Color(0xFFBA2D2D)
 
 // Familiar high-contrast checkout framing accent (neutral deep green, distinct from proprietary logos)
-val CheckoutCardSurface = Color(0xFF1B4D3E)
+internal val CheckoutCardSurface = Color(0xFF1B4D3E)
 
 private val GroschenLightColors = lightColorScheme(
     primary = AlpinePine700,
@@ -133,6 +137,7 @@ private val GroschenTypography = Typography(
     ),
 )
 
+@HiddenFromObjC
 @Composable
 fun GroschenTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

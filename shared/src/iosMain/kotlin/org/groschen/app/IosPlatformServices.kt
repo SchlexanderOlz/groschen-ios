@@ -2,8 +2,10 @@ package org.groschen.app
 
 import io.ktor.client.engine.HttpClientEngine
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.io.files.Path
 import org.groschen.core.ledger.db.GroschenLedgerDatabase
 import org.groschen.core.ledger.db.buildPersistent
@@ -20,7 +22,7 @@ import org.groschen.spar.vault.VaultCipherProvider
  * backups), SQLite bundled with the app, the vault key in the Keychain, Darwin for the network, local
  * notifications for the expiry reminders.
  */
-class IosPlatformServices(
+internal class IosPlatformServices(
     private val storageDirectory: Path = iosStorageDirectory(),
 ) : PlatformServices {
     override fun openLedgerDatabase(): GroschenLedgerDatabase =
@@ -34,7 +36,15 @@ class IosPlatformServices(
 
     override fun createHttpEngine(): HttpClientEngine = createSparHttpEngine()
 
-    override val expiryReminderScheduler: ExpiryReminderScheduler = IosExpiryReminderScheduler()
+    /**
+     * The scheduler of phase 6, with the permission request in front: it asks once, after the first refresh that
+     * brought something to remind of, and never at launch.
+     */
+    override val expiryReminderScheduler: ExpiryReminderScheduler = PermissionRequestingReminderScheduler(
+        delegate = IosExpiryReminderScheduler(),
+        permission = UserNotificationPermission(),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    )
 
     override val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 }

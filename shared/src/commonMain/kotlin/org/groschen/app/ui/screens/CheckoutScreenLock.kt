@@ -1,7 +1,7 @@
 package org.groschen.app.ui.screens
 
 /** What the checkout screen may change on a phone's screen. */
-interface ScreenControls {
+internal interface ScreenControls {
     /** Current screen brightness, 0..1. */
     val brightness: Float
 
@@ -18,7 +18,7 @@ interface ScreenControls {
  * when the code is hidden and also when the app leaves the foreground, and applied again (with a fresh look at the
  * then current brightness) when the app returns. Plain logic, no platform calls: the platform hands in [ScreenControls].
  */
-class CheckoutScreenLock(
+internal class CheckoutScreenLock(
     private val controls: ScreenControls,
     private val minBrightness: Float = MIN_BRIGHTNESS,
     startsInForeground: Boolean = true,

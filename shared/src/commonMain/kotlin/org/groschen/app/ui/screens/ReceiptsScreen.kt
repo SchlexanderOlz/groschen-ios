@@ -48,7 +48,7 @@ import org.groschen.core.model.ViennaTime
 import org.groschen.spar.identity.IdentityStatusSnapshot
 
 @Composable
-fun ReceiptsScreen(
+internal fun ReceiptsScreen(
     identityStatus: IdentityStatusSnapshot,
     receipts: List<ArchivedReceiptRecord>,
     isSyncing: Boolean,

@@ -1,5 +1,9 @@
+@file:OptIn(ExperimentalObjCRefinement::class)
+
 package org.groschen.app
 
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.barcode.SparCodeGenerator
 import org.groschen.core.ledger.IncomingReceiptCandidate
@@ -24,6 +28,7 @@ import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.CredentialVault
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 
+@HiddenFromObjC
 data class ReceiptSyncOutcome(
     val fetchResult: ReceiptsFetchResult,
     val ingestionReport: ReceiptIngestionReport,
@@ -37,6 +42,7 @@ data class ReceiptSyncOutcome(
  * - Never deletes or clears local archived receipts when the server returns an empty array.
  * - Never invents savings amounts when server fields are absent.
  */
+@HiddenFromObjC
 class ReceiptSyncCoordinator(
     private val promotionsService: SparPromotionsService,
     private val ledgerRepository: PersonalSavingsLedgerRepository,
@@ -77,6 +83,7 @@ class ReceiptSyncCoordinator(
  * Application-scoped dependency container preserving strict isolation between the independent
  * personal Lifetime Savings Ledger (`:core:ledger`) and the modular SPAR integration (`:spar-integration`).
  */
+@HiddenFromObjC
 open class GroschenAppContainer(
     val serverClock: ServerTimeClock,
     val sparCodeGenerator: SparCodeGenerator,

@@ -60,7 +60,7 @@ import org.groschen.spar.identity.IdentityStatusSnapshot
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun IdentitySettingsScreen(
+internal fun IdentitySettingsScreen(
     identityStatus: IdentityStatusSnapshot,
     interopConfig: SparInteropConfig,
     identityHistory: List<IdentityHistoryRecord>,

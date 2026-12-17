@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalObjCRefinement::class)
+
 package org.groschen.app.ui
 
 import androidx.compose.foundation.layout.padding
@@ -20,6 +22,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import kotlin.experimental.ExperimentalObjCRefinement
+import kotlin.native.HiddenFromObjC
 import org.groschen.app.ui.icons.GroschenIcons
 import org.groschen.app.ui.screens.BenefitsScreen
 import org.groschen.app.ui.screens.DashboardScreen
@@ -29,7 +33,7 @@ import org.groschen.app.ui.screens.ReceiptsScreen
 import org.groschen.app.ui.screens.SavingsLedgerScreen
 import org.groschen.app.ui.screens.SparCodeScreen
 
-enum class GroschenDestination(
+internal enum class GroschenDestination(
     val route: String,
     val label: String,
     val icon: ImageVector?,
@@ -41,12 +45,21 @@ enum class GroschenDestination(
     SAVINGS("savings", "Sparbuch", GroschenIcons.AccountBalanceWallet, true),
     RECEIPTS("receipts", "Bons", GroschenIcons.ReceiptLong, true),
     IDENTITY_SETTINGS("identity_settings", "Identität", null, false),
-    DEV_MODE("dev_mode", "Diagnose", null, false),
+    DEV_MODE("dev_mode", "Diagnose", null, false);
+
+    companion object {
+        /** [requested] when it is the route of a destination, otherwise the dashboard (also for `null`). */
+        fun startRoute(requested: String?): String =
+            entries.firstOrNull { it.route == requested }?.route ?: DASHBOARD.route
+    }
 }
 
+@HiddenFromObjC
 @Composable
 fun GroschenApp(
     viewModel: GroschenViewModel,
+    /** The route to open first; anything that is not a [GroschenDestination] route opens the dashboard. */
+    startRoute: String? = null,
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -105,7 +118,7 @@ fun GroschenApp(
     ) { innerPadding ->
         NavHost(
             navController = navController,
-            startDestination = GroschenDestination.DASHBOARD.route,
+            startDestination = GroschenDestination.startRoute(startRoute),
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(GroschenDestination.DASHBOARD.route) {

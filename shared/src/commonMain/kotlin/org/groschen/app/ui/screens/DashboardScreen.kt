@@ -53,7 +53,7 @@ import org.groschen.spar.identity.IdentityStatusSnapshot
 import org.groschen.spar.promotions.PromotionArchiveState
 
 @Composable
-fun DashboardScreen(
+internal fun DashboardScreen(
     identityStatus: IdentityStatusSnapshot,
     promotionsState: PromotionArchiveState,
     ledgerSummary: LedgerSnapshotSummary,

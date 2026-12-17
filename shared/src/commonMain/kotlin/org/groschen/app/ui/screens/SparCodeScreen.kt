@@ -67,7 +67,7 @@ import org.groschen.core.model.SparCodeReadiness
 import org.groschen.spar.identity.IdentityStatusSnapshot
 
 @Composable
-fun SparCodeScreen(
+internal fun SparCodeScreen(
     identityStatus: IdentityStatusSnapshot,
     activeJokerCount: Int,
     checkoutProperties: CheckoutJokerProperties,

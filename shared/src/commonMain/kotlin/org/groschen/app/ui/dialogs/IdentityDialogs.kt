@@ -25,13 +25,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import org.groschen.app.secureKeyStoreName
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.core.ledger.PersonalSavingsLedgerRepository
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.identity.IdentityLifecycleManager
 
 @Composable
-fun AnonymousOnboardingDialog(
+internal fun AnonymousOnboardingDialog(
     onDismiss: () -> Unit,
     onConfirm: (termsAccepted: Boolean, customLabel: String) -> Unit,
 ) {
@@ -79,7 +80,7 @@ fun AnonymousOnboardingDialog(
 }
 
 @Composable
-fun LocalResetConfirmDialog(
+internal fun LocalResetConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -107,7 +108,7 @@ fun LocalResetConfirmDialog(
 }
 
 @Composable
-fun RemoteDeleteConfirmDialog(
+internal fun RemoteDeleteConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: (phrase: String) -> Unit,
 ) {
@@ -146,7 +147,7 @@ fun RemoteDeleteConfirmDialog(
 }
 
 @Composable
-fun ArchiveWipeConfirmDialog(
+internal fun ArchiveWipeConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: (phrase: String) -> Unit,
 ) {
@@ -185,7 +186,7 @@ fun ArchiveWipeConfirmDialog(
 }
 
 @Composable
-fun InteropKeysDialog(
+internal fun InteropKeysDialog(
     currentConfig: SparInteropConfig,
     onDismiss: () -> Unit,
     onSave: (domain: String, apiKey: String, jwtKey: String, aesKey: String, pepper: String) -> Unit,
@@ -205,7 +206,7 @@ fun InteropKeysDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Wird lokal verschlüsselt im AndroidKeyStore gespeichert.",
+                    text = interopKeysStorageNote(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -260,3 +261,6 @@ fun InteropKeysDialog(
         },
     )
 }
+
+/** The sentence above the key fields. The place of the key depends on the platform (Android Keystore, iOS Keychain). */
+internal fun interopKeysStorageNote(): String = "Wird lokal verschlüsselt $secureKeyStoreName gespeichert."

@@ -13,7 +13,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 
 @Composable
-actual fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit) {
+internal actual fun CheckoutScreenEffects(isCodeVisible: Boolean, onScreenCaptured: () -> Unit) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val currentOnScreenCaptured by rememberUpdatedState(onScreenCaptured)

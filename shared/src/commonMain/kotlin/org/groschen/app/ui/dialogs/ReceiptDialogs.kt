@@ -33,7 +33,7 @@ import org.groschen.core.model.DuplicateDetectionStatus
 import org.groschen.core.model.ViennaTime
 
 @Composable
-fun ManualReceiptDialog(
+internal fun ManualReceiptDialog(
     onDismiss: () -> Unit,
     onSave: (ref: String, store: String, gross: String, savings: String, notes: String) -> Unit,
 ) {
@@ -99,7 +99,7 @@ fun ManualReceiptDialog(
 }
 
 @Composable
-fun ReceiptDetailDialog(
+internal fun ReceiptDetailDialog(
     receipt: ArchivedReceiptRecord,
     onDismiss: () -> Unit,
     onConfirmDistinct: (overrideAmount: String?) -> Unit,
