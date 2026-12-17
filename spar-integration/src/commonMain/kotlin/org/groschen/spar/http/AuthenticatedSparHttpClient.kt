@@ -1,6 +1,9 @@
 package org.groschen.spar.http
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -43,6 +46,7 @@ data class SparApiResponse(
  *   (live-verified required by `Vary` on `/features`).
  * - Syncs [ServerTimeClock] from HTTP `Date` headers and performs reactive HTTP 401 refresh.
  */
+@OptIn(ExperimentalTime::class)
 class AuthenticatedSparHttpClient(
     private val configProvider: () -> SparInteropConfig,
     private val tokenManager: SparTokenManager,
@@ -53,7 +57,7 @@ class AuthenticatedSparHttpClient(
     private val allowHttpSchemeForLocalTests: Boolean = false,
     private val minIntervalMillis: Long = 0L,
     /** Wall clock for the rate limit; injectable so tests can run it on virtual time. */
-    private val nowMillis: () -> Long = { System.currentTimeMillis() },
+    private val nowMillis: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private val rateLimitLock = Mutex()
     private var lastRequestEpochMs: Long? = null // guarded by rateLimitLock
@@ -82,7 +86,7 @@ class AuthenticatedSparHttpClient(
         var lastHeaders: Map<String, String> = emptyMap()
         var lastBody = ""
         var lastError: String? = null
-        val startNs = System.nanoTime()
+        val startMark = TimeSource.Monotonic.markNow()
 
         while (true) {
             val headers = linkedMapOf(
@@ -120,7 +124,7 @@ class AuthenticatedSparHttpClient(
                 lastStatus = null
                 lastHeaders = emptyMap()
                 lastBody = ""
-                lastError = "NetworkError: ${exc.message ?: exc.javaClass.simpleName}"
+                lastError = "NetworkError: ${exc.message ?: exc::class.simpleName.orEmpty()}"
                 break
             }
 
@@ -138,7 +142,7 @@ class AuthenticatedSparHttpClient(
             break
         }
 
-        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+        val elapsedMs = startMark.elapsedNow().inWholeMilliseconds
         val response = SparApiResponse(
             method = upperMethod,
             url = fullUrl,

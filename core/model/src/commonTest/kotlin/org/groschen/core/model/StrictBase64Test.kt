@@ -43,4 +43,17 @@ class StrictBase64Test {
         )
         for (text in rejected) assertFailsWith<IllegalArgumentException>("input '$text'") { StrictBase64.decode(text) }
     }
+
+    @Test
+    fun urlSafeAlphabet() {
+        assertContentEquals(bytes(0xFB, 0xEF, 0xBE), StrictBase64.decodeUrl("----"))
+        assertContentEquals(bytes(0xFF, 0xFF, 0xFF), StrictBase64.decodeUrl("____"))
+        assertContentEquals(bytes(0xFB, 0xFF, 0xBF), StrictBase64.decodeUrl("-_-_"))
+        assertContentEquals(bytes(0x66), StrictBase64.decodeUrl("Zg"))
+        assertContentEquals(bytes(0x66), StrictBase64.decodeUrl("Zg=="))
+        assertContentEquals(bytes(0x03), StrictBase64.decodeUrl("A_"))
+        for (text in listOf("++++", "////", "A", "AAAAA", "Zg=", "A===", "AB CD", "AB\nCD", "=AAA", "AB.D")) {
+            assertFailsWith<IllegalArgumentException>("input '$text'") { StrictBase64.decodeUrl(text) }
+        }
+    }
 }

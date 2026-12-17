@@ -1,9 +1,13 @@
 package org.groschen.spar.identity
 
-import java.util.UUID
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -78,13 +82,14 @@ data class IdentityStatusSnapshot(
  * 3. Strictly separates local logout, local credential reset, and explicit remote account deletion.
  * 4. Preserves local identity history and never touches the Lifetime Savings Ledger on logout/reset.
  */
+@OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 class IdentityLifecycleManager(
     private val vault: CredentialVault,
     private val baseInteropDefaults: SparInteropConfig,
     private val serverClock: ServerTimeClock,
     private val cdcClient: SapCdcClient,
     private val archiveBridge: IdentityArchiveBridge? = null,
-    private val localClockEpochMs: () -> Long = { System.currentTimeMillis() },
+    private val localClockEpochMs: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     /**
      * Context for the blocking vault I/O. Production passes `Dispatchers.IO` so the vault is never read or
      * written on the main thread; the default keeps the caller's context.
@@ -246,9 +251,9 @@ class IdentityLifecycleManager(
                     "An existing identity is already stored locally. Reset local credentials explicitly before creating a new identity."
                 )
             }
-            val nextTempUser = cur.tempUsername.ifBlank { UUID.randomUUID().toString() }
-            val nextTempPass = cur.tempPassword.ifBlank { UUID.randomUUID().toString() }
-            val nextRecordId = cur.localIdentityRecordId.ifBlank { UUID.randomUUID().toString() }
+            val nextTempUser = cur.tempUsername.ifBlank { Uuid.random().toString() }
+            val nextTempPass = cur.tempPassword.ifBlank { Uuid.random().toString() }
+            val nextRecordId = cur.localIdentityRecordId.ifBlank { Uuid.random().toString() }
             val nowMs = localClockEpochMs()
             val label = customLabel?.trim()?.takeIf { it.isNotEmpty() }
                 ?: cur.identityLabel.ifBlank { "SPAR-Begleitkonto" }

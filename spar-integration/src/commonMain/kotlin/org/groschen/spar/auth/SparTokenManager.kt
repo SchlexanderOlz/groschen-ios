@@ -1,7 +1,6 @@
 package org.groschen.spar.auth
 
-import java.nio.charset.StandardCharsets
-import java.util.Base64
+import kotlin.concurrent.Volatile
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,6 +12,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.Redactor
+import org.groschen.core.model.StrictBase64
 
 class TokenRefreshException(rawMessage: String, cause: Throwable? = null) :
     RuntimeException(Redactor.redactText(rawMessage), cause)
@@ -172,7 +172,7 @@ class SparTokenManager(
             val padLen = (4 - (payloadSeg.length % 4)) % 4
             val padded = payloadSeg + "=".repeat(padLen)
             val obj = try {
-                val decoded = Base64.getUrlDecoder().decode(padded).toString(StandardCharsets.UTF_8)
+                val decoded = StrictBase64.decodeUrl(padded).decodeToString()
                 json.parseToJsonElement(decoded).jsonObject
             } catch (exc: Exception) {
                 throw TokenRefreshException("Failed to decode JWT payload claims.", exc)
