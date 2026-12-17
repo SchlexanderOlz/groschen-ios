@@ -96,6 +96,7 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.core)
                 implementation(libs.kotlinx.serialization.json)
                 implementation(libs.kotlinx.atomicfu)
+                api(libs.ktor.client.core)
                 implementation(libs.cryptography.core)
                 implementation(libs.cryptography.provider.optimal)
             }
@@ -104,10 +105,19 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.work.runtime.ktx)
 
-            implementation(libs.okhttp)
+            // Ktor 3.6.2 asks for OkHttp 5.5.1, which needs compileSdk 37. The project stays on compileSdk 36 and so on the
+            // OkHttp it has always used.
+            implementation("com.squareup.okhttp3:okhttp") {
+                version { strictly(libs.versions.okhttp.get()) }
+            }
+            implementation(libs.ktor.client.okhttp)
             implementation(libs.kotlinx.coroutines.android)
         }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
         commonTest.dependencies {
+            implementation(libs.ktor.client.mock)
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }

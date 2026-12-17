@@ -27,7 +27,9 @@ import org.groschen.core.model.StrictBase64
 import org.groschen.core.model.toJvmCompatibleUtf8
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
+import org.groschen.spar.http.KtorFormPostTransport
 import org.groschen.spar.http.UrlParts
+import org.groschen.spar.http.createSparHttpEngine
 
 open class CdcException(
     rawMessage: String,
@@ -87,7 +89,7 @@ class SapCdcClient(
     private val configProvider: () -> SparInteropConfig,
     private val serverClock: ServerTimeClock,
     private val diagnostics: ResearchDiagnosticRecorder? = null,
-    private val transport: FormPostTransport,
+    private val transport: FormPostTransport = KtorFormPostTransport(createSparHttpEngine()),
     private val allowHttpSchemeForLocalTests: Boolean = false,
 ) {
     private val json = Json { ignoreUnknownKeys = true }

@@ -4,10 +4,6 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.DtoValidationReport
 import org.groschen.core.model.Redactor
@@ -38,39 +34,6 @@ data class SparApiResponse(
         "SparApiResponse(method=$method, url=${Redactor.redactUrl(url)}, status=$statusCode, error=${error?.let { Redactor.redactText(it) }})"
 }
 
-fun interface SparHttpTransport {
-    suspend fun execute(method: String, url: String, headers: Map<String, String>, jsonBody: String?): RawHttpResponse
-}
-
-class OkHttpSparTransport(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-        .callTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
-        .build(),
-) : SparHttpTransport {
-    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-
-    override suspend fun execute(
-        method: String,
-        url: String,
-        headers: Map<String, String>,
-        jsonBody: String?,
-    ): RawHttpResponse {
-        val upper = method.uppercase()
-        val reqBody = when {
-            jsonBody != null -> jsonBody.toRequestBody(jsonMediaType)
-            upper == "POST" || upper == "PUT" -> "".toRequestBody(jsonMediaType)
-            else -> null
-        }
-        val builder = Request.Builder().url(url).method(upper, reqBody)
-        headers.forEach { (k, v) -> builder.header(k, v) }
-
-        return client.newCall(builder.build()).awaitRawResponse()
-    }
-}
-
 /**
  * Privacy-hardened HTTPS client for SPAR Austria backend services (`api-scp.spar-ics.com`).
  *
@@ -85,7 +48,7 @@ class AuthenticatedSparHttpClient(
     private val tokenManager: SparTokenManager,
     private val serverClock: ServerTimeClock,
     private val diagnostics: ResearchDiagnosticRecorder? = null,
-    private val transport: SparHttpTransport = OkHttpSparTransport(),
+    private val transport: SparHttpTransport = KtorSparTransport(createSparHttpEngine()),
     private val allowedHosts: Set<String> = setOf(SparInteropConfig.PRODUCTION_SPAR_HOST),
     private val allowHttpSchemeForLocalTests: Boolean = false,
     private val minIntervalMillis: Long = 0L,

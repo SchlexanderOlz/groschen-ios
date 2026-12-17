@@ -14,7 +14,6 @@ import org.groschen.core.ledger.db.buildPersistent
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
 import org.groschen.core.model.ViennaTime
-import org.groschen.spar.auth.OkHttpFormPostTransport
 import org.groschen.spar.auth.SapCdcClient
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
@@ -144,7 +143,6 @@ open class GroschenAppContainer(
                 configProvider = { identityManagerRef.effectiveInteropConfig() },
                 serverClock = serverClock,
                 diagnostics = diagnostics,
-                transport = OkHttpFormPostTransport(),
             )
             identityManagerRef = IdentityLifecycleManager(
                 vault = vault,

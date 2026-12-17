@@ -14,7 +14,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.groschen.spar.auth.FormPostTransport
-import org.groschen.spar.auth.OkHttpFormPostTransport
 import org.groschen.spar.auth.RawHttpResponse
 import org.junit.After
 import org.junit.Before
@@ -25,7 +24,7 @@ import org.junit.Test
  * cancel the OkHttp call (closing the connection) when the coroutine is cancelled, whether the server is
  * silent, or stalls halfway through the response body.
  */
-class OkHttpTransportTest {
+class KtorTransportTest {
 
     private lateinit var server: ServerSocket
     private val accepted = CountDownLatch(1)
@@ -87,8 +86,8 @@ class OkHttpTransportTest {
         }
     }
 
-    private val formTransport: FormPostTransport = OkHttpFormPostTransport()
-    private val sparTransport: SparHttpTransport = OkHttpSparTransport()
+    private val formTransport: FormPostTransport = KtorFormPostTransport(createSparHttpEngine())
+    private val sparTransport: SparHttpTransport = KtorSparTransport(createSparHttpEngine())
 
     private val transports: List<Pair<String, suspend () -> RawHttpResponse>>
         get() = listOf(
