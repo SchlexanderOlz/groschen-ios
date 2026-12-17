@@ -1,20 +1,18 @@
 [versions]
 agp = "9.5.3"
-kotlin = "2.2.10"
-ksp = "2.3.6"
+kotlin = "2.5.0"
+ksp = "2.3.16"
 composeBom = "2026.06.01"
 coreKtx = "1.18.0"
 activityCompose = "1.13.0"
 lifecycle = "2.10.0"
 navigationCompose = "2.9.8"
-room = "2.7.2"
+room = "2.8.5"
 sqlite = "2.7.1"
-datastore = "1.3.0"
 work = "2.12.0"
 okhttp = "5.4.0"
 coroutines = "1.11.0"
-serializationJson = "1.8.1"
-tink = "1.24.0"
+serializationJson = "1.13.0"
 junit = "4.13.2"
 truth = "1.4.4"
 turbine = "1.2.1"
@@ -48,18 +46,14 @@ androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = 
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 androidx-sqlite-ktx = { group = "androidx.sqlite", name = "sqlite-ktx", version.ref = "sqlite" }
 
-androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver3", version.ref = "okhttp" }
 
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serializationJson" }
-
-google-tink-android = { group = "com.google.crypto.tink", name = "tink-android", version.ref = "tink" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlin-test-junit = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
