@@ -13,6 +13,7 @@ import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.AuthLifecycleState
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
+import org.groschen.spar.assertThrowsSuspending
 import org.groschen.spar.auth.CdcAuthException
 import org.groschen.spar.auth.CdcChallengeRequiredException
 import org.groschen.spar.auth.CdcSession
@@ -118,7 +119,7 @@ class SparAuthAndIdentityTest {
     }
 
     @Test
-    fun `proactive refresh, reactive 401 retry, fatal 404000 relogin, and zero SP-Device-Id`() {
+    fun `proactive refresh, reactive 401 retry, fatal 404000 relogin, and zero SP-Device-Id`() = runTest {
         var nowMs = 1_700_000_000_000L
         val clock = ServerTimeClock({ nowMs })
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
@@ -180,7 +181,7 @@ class SparAuthAndIdentityTest {
             },
         )
 
-        assertThrows(SparPolicyException::class.java) {
+        assertThrowsSuspending<SparPolicyException> {
             http.request("evil", "GET", "https://evil.example.com/", "users/uid-2/jokers")
         }
 

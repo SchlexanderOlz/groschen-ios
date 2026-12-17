@@ -1,6 +1,10 @@
 package org.groschen.spar.http
 
 import java.net.URI
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -12,6 +16,7 @@ import org.groschen.spar.auth.RawHttpResponse
 import org.groschen.spar.auth.SparTokenManager
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.diagnostics.ResearchDiagnosticRecorder
+import org.groschen.spar.util.runCatchingExceptCancellation
 
 class SparPolicyException(rawMessage: String) : RuntimeException(Redactor.redactText(rawMessage))
 
@@ -91,11 +96,13 @@ class AuthenticatedSparHttpClient(
     private val allowedHosts: Set<String> = setOf(SparInteropConfig.PRODUCTION_SPAR_HOST),
     private val allowHttpSchemeForLocalTests: Boolean = false,
     private val minIntervalMillis: Long = 0L,
+    /** Wall clock for the rate limit; injectable so tests can run it on virtual time. */
+    private val nowMillis: () -> Long = { System.currentTimeMillis() },
 ) {
-    private val rateLimitLock = Any()
-    private var lastRequestEpochMs: Long = 0L
+    private val rateLimitLock = Mutex()
+    private var lastRequestEpochMs: Long? = null // guarded by rateLimitLock
 
-    fun request(
+    suspend fun request(
         endpointKey: String,
         method: String,
         baseUrl: String,
@@ -152,6 +159,8 @@ class AuthenticatedSparHttpClient(
                 lastBody = raw.bodyText
                 lastError = if (raw.statusCode in 200..299) null else "HTTP ${raw.statusCode}"
             } catch (exc: Exception) {
+                // Cancelling the caller must end the request, not be reported as a network error.
+                if (exc is CancellationException) throw exc
                 lastStatus = null
                 lastHeaders = emptyMap()
                 lastBody = ""
@@ -164,7 +173,7 @@ class AuthenticatedSparHttpClient(
             }
 
             if (authenticated && lastStatus == 401 && attempt < tokenManager.max401Retries) {
-                val refreshed = runCatching { tokenManager.handleUnauthorized401(attempt) }.getOrNull()
+                val refreshed = runCatchingExceptCancellation { tokenManager.handleUnauthorized401(attempt) }.getOrNull()
                 if (refreshed != null) {
                     attempt += 1
                     continue
@@ -220,15 +229,21 @@ class AuthenticatedSparHttpClient(
         }
     }
 
-    private fun applyModestRateLimit() {
+    /**
+     * Spaces requests by at least [minIntervalMillis]. Waiters queue on the [Mutex] and the one holding it
+     * sleeps with [delay]; a cancelled waiter releases the lock, so the next request is never stuck behind it.
+     */
+    private suspend fun applyModestRateLimit() {
         if (minIntervalMillis <= 0L) return
-        synchronized(rateLimitLock) {
-            val now = System.currentTimeMillis()
-            val elapsed = now - lastRequestEpochMs
-            if (lastRequestEpochMs > 0L && elapsed < minIntervalMillis) {
-                Thread.sleep(minIntervalMillis - elapsed)
+        rateLimitLock.withLock {
+            val last = lastRequestEpochMs
+            if (last != null) {
+                val elapsed = nowMillis() - last
+                if (elapsed < minIntervalMillis) {
+                    delay(minIntervalMillis - elapsed)
+                }
             }
-            lastRequestEpochMs = System.currentTimeMillis()
+            lastRequestEpochMs = nowMillis()
         }
     }
 }
