@@ -1,10 +1,5 @@
 package org.groschen.app.ui.screens
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.os.Build
-import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -36,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,7 +44,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -84,8 +77,6 @@ fun SparCodeScreen(
     onOpenIdentitySettings: () -> Unit,
     onReauthenticate: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val activity = remember(context) { context.findActivity() }
     var screenshotWarningVisible by remember { mutableStateOf(false) }
 
     // Refresh countdown and 15-second TOTP locally without network calls.
@@ -100,48 +91,8 @@ fun SparCodeScreen(
     val readiness = remember(tick, identityStatus) { evaluateReadiness() }
     val isCodeVisible = readiness is SparCodeReadiness.Ready
 
-    // Boost brightness and keep screen awake while the barcode is visible at checkout.
-    DisposableEffect(activity, isCodeVisible) {
-        val window = activity?.window
-        if (window != null && isCodeVisible) {
-            val prevBrightness = window.attributes.screenBrightness
-            val prevKeepOn = (window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
-            val lp = window.attributes
-            if (prevBrightness < 0.9f) {
-                lp.screenBrightness = 0.9f
-                window.attributes = lp
-            }
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            onDispose {
-                val restoreLp = window.attributes
-                restoreLp.screenBrightness = prevBrightness
-                window.attributes = restoreLp
-                if (!prevKeepOn) {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-            }
-        } else {
-            onDispose {}
-        }
-    }
-
-    // Android 14+ screenshot callback so users know a static screenshot expires after 15 seconds.
-    DisposableEffect(activity, isCodeVisible) {
-        if (activity != null && isCodeVisible && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val callback = Activity.ScreenCaptureCallback { screenshotWarningVisible = true }
-            val registered = runCatching {
-                activity.registerScreenCaptureCallback(activity.mainExecutor, callback)
-                true
-            }.getOrDefault(false)
-            onDispose {
-                if (registered) {
-                    runCatching { activity.unregisterScreenCaptureCallback(callback) }
-                }
-            }
-        } else {
-            onDispose {}
-        }
-    }
+    // Brightness, keep-awake and the screenshot hint while the barcode is visible at the checkout (per platform).
+    CheckoutScreenEffects(isCodeVisible = isCodeVisible, onScreenCaptured = { screenshotWarningVisible = true })
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -491,10 +442,4 @@ private fun CheckoutUnavailableCard(
             }
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }
