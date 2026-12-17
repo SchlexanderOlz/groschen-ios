@@ -149,6 +149,7 @@ open class GroschenAppContainer(
                 serverClock = serverClock,
                 cdcClient = cdcClient,
                 archiveBridge = archiveBridge,
+                ioContext = Dispatchers.IO,
             )
 
             val sparHttp = AuthenticatedSparHttpClient(

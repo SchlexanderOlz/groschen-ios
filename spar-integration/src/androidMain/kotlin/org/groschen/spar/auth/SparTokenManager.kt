@@ -2,6 +2,9 @@ package org.groschen.spar.auth
 
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
@@ -47,12 +50,19 @@ class SparTokenManager(
     private val cdcClient: SapCdcClient,
     private val serverClock: ServerTimeClock,
     private val sessionProvider: () -> CdcSession?,
-    private val reauthenticateExistingCallback: (() -> CdcSession)? = null,
+    private val reauthenticateExistingCallback: (suspend () -> CdcSession)? = null,
     private val refreshBufferSeconds: Long = DEFAULT_REFRESH_BUFFER_SECONDS,
     val max401Retries: Int = DEFAULT_MAX_401_RETRIES,
     private val jwtExpirationSeconds: Int = DEFAULT_JWT_EXPIRATION_SECONDS,
 ) {
-    private val lock = Any()
+    /**
+     * Serializes all refreshes. [Mutex] is not reentrant, so only the public entry points take it and
+     * [refreshTokenLocked] must never call one of them.
+     *
+     * Lock order (always): this lock -> identity lock (via [reauthenticateExistingCallback]). Nothing that
+     * runs under the identity lock may call back into this class.
+     */
+    private val lock = Mutex()
 
     @Volatile
     var currentState: ActiveTokenState? = null
@@ -66,7 +76,11 @@ class SparTokenManager(
         return serverClock.nowEpochMillis() > thresholdMs
     }
 
-    fun getValidToken(forceRefresh: Boolean = false): String = synchronized(lock) {
+    /**
+     * The expiry check happens inside the lock, so any number of parallel callers with an expired token
+     * share a single refresh: the first one refreshes, the others wake up to a valid token.
+     */
+    suspend fun getValidToken(forceRefresh: Boolean = false): String = lock.withLock {
         val st = currentState
         if (!forceRefresh && st != null && !isExpiredOrExpiring()) {
             return st.rawJwt
@@ -74,17 +88,20 @@ class SparTokenManager(
         refreshTokenLocked()
     }
 
-    fun refreshToken(): String = synchronized(lock) {
+    suspend fun refreshToken(): String = lock.withLock {
         refreshTokenLocked()
     }
 
-    fun handleUnauthorized401(retryAttempt: Int): String? = synchronized(lock) {
+    suspend fun handleUnauthorized401(retryAttempt: Int): String? = lock.withLock {
         if (retryAttempt >= max401Retries) return null
         refreshTokenLocked()
     }
 
-    fun clear() = synchronized(lock) {
-        currentState = null
+    /** Takes the lock so that a refresh in flight cannot write a token back after the clear. */
+    suspend fun clear() {
+        lock.withLock {
+            currentState = null
+        }
     }
 
     fun redactedStatusSummary(): String {
@@ -95,7 +112,7 @@ class SparTokenManager(
             "skew=${serverClock.currentSkewMillis}ms (synced=${serverClock.isSyncedWithServer})"
     }
 
-    private fun refreshTokenLocked(): String {
+    private suspend fun refreshTokenLocked(): String {
         var session = sessionProvider()
         if (session == null || !session.isValid) {
             val reauth = reauthenticateExistingCallback
@@ -103,6 +120,7 @@ class SparTokenManager(
             session = try {
                 reauth()
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 throw TokenRefreshException("Re-authentication of stored identity failed: ${exc.message}", exc)
             }
         }
@@ -119,6 +137,7 @@ class SparTokenManager(
                 val renewedSession = reauth()
                 cdcClient.getJwt(renewedSession, expirationSeconds = jwtExpirationSeconds)
             } catch (reExc: Exception) {
+                if (reExc is CancellationException) throw reExc
                 throw TokenRefreshException("JWT refresh failed after re-login: ${reExc.message}", reExc)
             }
         } catch (cdcExc: CdcException) {

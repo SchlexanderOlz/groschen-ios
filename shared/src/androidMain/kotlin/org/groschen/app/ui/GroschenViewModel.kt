@@ -161,8 +161,12 @@ class GroschenViewModel(
     }
 
     fun discardStagedOnboarding() {
-        container.identityManager.discardStagedOnboardingExplicitly()
-        postMessage("Abgebrochene Einrichtung verworfen.")
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                container.identityManager.discardStagedOnboardingExplicitly()
+            }
+            postMessage("Abgebrochene Einrichtung verworfen.")
+        }
     }
 
     fun loginStoredCredentials() {
@@ -240,11 +244,15 @@ class GroschenViewModel(
     }
 
     fun setSparNetworkEnabled(enabled: Boolean) {
-        container.identityManager.updateInteropSettings(sparNetworkEnabled = enabled)
-        postMessage(
-            if (enabled) "SPAR-Verbindung aktiviert."
-            else "Offline-Modus aktiv."
-        )
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                container.identityManager.updateInteropSettings(sparNetworkEnabled = enabled)
+            }
+            postMessage(
+                if (enabled) "SPAR-Verbindung aktiviert."
+                else "Offline-Modus aktiv."
+            )
+        }
     }
 
     fun updateInteropKeys(
@@ -254,14 +262,18 @@ class GroschenViewModel(
         totpAesKey: String,
         totpPepper: String,
     ) {
-        container.identityManager.updateInteropSettings(
-            cdcDomain = cdcDomain,
-            cdcApiKey = cdcApiKey,
-            cdcJwtApiKey = cdcJwtApiKey,
-            totpAesKey = totpAesKey,
-            totpPepper = totpPepper,
-        )
-        postMessage("Schlüssel gespeichert.")
+        viewModelScope.launch {
+            withContext(ioDispatcher) {
+                container.identityManager.updateInteropSettings(
+                    cdcDomain = cdcDomain,
+                    cdcApiKey = cdcApiKey,
+                    cdcJwtApiKey = cdcJwtApiKey,
+                    totpAesKey = totpAesKey,
+                    totpPepper = totpPepper,
+                )
+            }
+            postMessage("Schlüssel gespeichert.")
+        }
     }
 
     // --- Promotions & Checkout Joker Properties ---

@@ -1,9 +1,16 @@
 package org.groschen.spar.identity
 
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.AccountMode
 import org.groschen.core.model.AuthLifecycleState
@@ -20,6 +27,7 @@ import org.groschen.spar.auth.TokenRefreshException
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.http.AuthenticatedSparHttpClient
 import org.groschen.spar.id.SparIdServiceClient
+import org.groschen.spar.util.runCatchingExceptCancellation
 import org.groschen.spar.vault.CredentialVault
 import org.groschen.spar.vault.StoredVaultPayload
 
@@ -75,8 +83,21 @@ class IdentityLifecycleManager(
     private val cdcClient: SapCdcClient,
     private val archiveBridge: IdentityArchiveBridge? = null,
     private val localClockEpochMs: () -> Long = { System.currentTimeMillis() },
+    /**
+     * Context for the blocking vault I/O. Production passes `Dispatchers.IO` so the vault is never read or
+     * written on the main thread; the default keeps the caller's context.
+     */
+    private val ioContext: CoroutineContext = EmptyCoroutineContext,
 ) {
-    private val lock = Any()
+    /**
+     * Guards [vaultState] and the vault file. [Mutex] is not reentrant: the `withLock` bodies below call only
+     * [persistLocked] (which does not lock) and never another locking function.
+     *
+     * Lock order (always): token manager lock -> this lock. The token manager calls
+     * [reauthenticateCommittedIdentity] while it holds its own lock, so nothing under this lock may call the
+     * token manager (`getValidToken`, `refreshToken`, `clear`, ...).
+     */
+    private val lock = Mutex()
 
     @Volatile
     private var vaultState: StoredVaultPayload = runCatching { vault.load() }.getOrDefault(StoredVaultPayload())
@@ -91,7 +112,7 @@ class IdentityLifecycleManager(
         cdcClient = cdcClient,
         serverClock = serverClock,
         sessionProvider = { currentCdcSessionOrNull() },
-        reauthenticateExistingCallback = { reauthenticateCommittedIdentitySync() },
+        reauthenticateExistingCallback = { reauthenticateCommittedIdentity() },
     )
 
     private val _status = MutableStateFlow(computeSnapshot(lastError = null))
@@ -136,7 +157,7 @@ class IdentityLifecycleManager(
     fun activeIdentityFingerprintOrNull(): String? =
         vaultState.cdcUid.takeIf { it.isNotBlank() }?.let { Redactor.nonReversibleIdentityFingerprint(it) }
 
-    fun updateInteropSettings(
+    suspend fun updateInteropSettings(
         cdcApiKey: String? = null,
         cdcJwtApiKey: String? = null,
         cdcDomain: String? = null,
@@ -144,7 +165,7 @@ class IdentityLifecycleManager(
         totpPepper: String? = null,
         sparNetworkEnabled: Boolean? = null,
     ) {
-        synchronized(lock) {
+        lock.withLock {
             val cur = vaultState
             val updated = cur.copy(
                 overrideCdcApiKey = cdcApiKey?.trim() ?: cur.overrideCdcApiKey,
@@ -182,6 +203,8 @@ class IdentityLifecycleManager(
             syncActiveIdentityToArchive()
             emitSnapshot(lastError = null)
         } catch (exc: Exception) {
+            // Cancelling the resume is neither "offline" nor "session invalid": leave the status as it is.
+            if (exc is CancellationException) throw exc
             val isAuthRejection = isAuthOrSessionRejection(exc)
             if (isAuthRejection) {
                 sessionInvalidated = true
@@ -214,7 +237,7 @@ class IdentityLifecycleManager(
         if (!termsAccepted) {
             throw CdcConfigurationException("SPAR app terms consent is required to onboard an anonymous identity.")
         }
-        val staged = synchronized(lock) {
+        val staged = lock.withLock {
             val cur = vaultState
             if (cur.hasCommittedCredentials) {
                 throw IllegalStateException(
@@ -247,7 +270,7 @@ class IdentityLifecycleManager(
         )
 
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
+        lock.withLock {
             val committed = vaultState.copy(
                 accountMode = AccountMode.ANONYMOUS,
                 username = staged.tempUsername,
@@ -279,8 +302,8 @@ class IdentityLifecycleManager(
     /**
      * Discards interrupted staged onboarding credentials at explicit user request.
      */
-    fun discardStagedOnboardingExplicitly(): IdentityStatusSnapshot {
-        synchronized(lock) {
+    suspend fun discardStagedOnboardingExplicitly(): IdentityStatusSnapshot {
+        lock.withLock {
             val cleaned = vaultState.copy(
                 tempUsername = "",
                 tempPassword = "",
@@ -295,7 +318,7 @@ class IdentityLifecycleManager(
      * Explicit user-initiated login using stored local credentials (e.g. after local logout).
      */
     suspend fun loginStoredCredentialsExplicitly(sparIdClient: SparIdServiceClient): IdentityStatusSnapshot {
-        val session = reauthenticateCommittedIdentitySync()
+        val session = reauthenticateCommittedIdentity()
         tokenManager.refreshToken()
         if (!vaultState.hasSparIdProvisioned) {
             val sparId = sparIdClient.initializeIdentity(session.cdcUid, allowCreatePost = true)
@@ -315,13 +338,13 @@ class IdentityLifecycleManager(
         val activeSession = currentCdcSessionOrNull()
         val recordId = vaultState.localIdentityRecordId
         if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
-            runCatching { cdcClient.logout(activeSession) }
+            runCatchingExceptCancellation { cdcClient.logout(activeSession) }
         }
         tokenManager.clear()
         sessionInvalidated = false
         offlineCachedSession = false
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
+        lock.withLock {
             persistLocked(vaultState.clearedActiveSessionOnly().copy(lastActiveAtEpochMs = nowMs))
         }
         if (recordId.isNotBlank()) {
@@ -346,14 +369,14 @@ class IdentityLifecycleManager(
         val activeSession = currentCdcSessionOrNull()
         val previousRecordId = vaultState.localIdentityRecordId
         if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
-            runCatching { cdcClient.logout(activeSession) }
+            runCatchingExceptCancellation { cdcClient.logout(activeSession) }
         }
         tokenManager.clear()
         sessionInvalidated = false
         offlineCachedSession = false
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
-            vaultState = vault.wipeIdentityPreservingInteropSettings()
+        lock.withLock {
+            wipeLocked()
         }
         if (previousRecordId.isNotBlank()) {
             archiveBridge?.updateIdentityStatus(
@@ -398,8 +421,8 @@ class IdentityLifecycleManager(
         sessionInvalidated = false
         offlineCachedSession = false
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
-            vaultState = vault.wipeIdentityPreservingInteropSettings()
+        lock.withLock {
+            wipeLocked()
         }
         if (previousRecordId.isNotBlank()) {
             archiveBridge?.updateIdentityStatus(
@@ -412,9 +435,9 @@ class IdentityLifecycleManager(
         return emitSnapshot(lastError = null)
     }
 
-    private fun recordSparIdProvisioned(auid: String, userSecret: String) {
+    private suspend fun recordSparIdProvisioned(auid: String, userSecret: String) {
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
+        lock.withLock {
             persistLocked(
                 vaultState.copy(
                     auid = auid,
@@ -425,9 +448,9 @@ class IdentityLifecycleManager(
         }
     }
 
-    private fun touchActivityTimestamp() {
+    private suspend fun touchActivityTimestamp() {
         val nowMs = localClockEpochMs()
-        synchronized(lock) {
+        lock.withLock {
             persistLocked(vaultState.copy(lastActiveAtEpochMs = nowMs))
         }
     }
@@ -466,7 +489,7 @@ class IdentityLifecycleManager(
         )
     }
 
-    private fun reauthenticateCommittedIdentitySync(): CdcSession = synchronized(lock) {
+    private suspend fun reauthenticateCommittedIdentity(): CdcSession = lock.withLock {
         val cur = vaultState
         if (!cur.hasCommittedCredentials) {
             throw CdcConfigurationException(
@@ -491,9 +514,22 @@ class IdentityLifecycleManager(
         renewed
     }
 
-    private fun persistLocked(next: StoredVaultPayload) {
-        vault.save(next)
-        vaultState = next
+    /**
+     * Saves the vault (atomic file replace inside the vault) off the caller's thread and then publishes
+     * [next]. Must be called with [lock] held. Not cancellable: a vault write that has been decided
+     * (staged credentials, a committed session, a wipe) is never dropped halfway.
+     */
+    private suspend fun persistLocked(next: StoredVaultPayload) {
+        withContext(NonCancellable + ioContext) {
+            vault.save(next)
+            vaultState = next
+        }
+    }
+
+    private suspend fun wipeLocked() {
+        withContext(NonCancellable + ioContext) {
+            vaultState = vault.wipeIdentityPreservingInteropSettings()
+        }
     }
 
     private fun emitSnapshot(lastError: String? = _status.value.lastErrorRedacted): IdentityStatusSnapshot {
