@@ -1,0 +1,154 @@
+# codemagic.yaml: signed iOS build of Groschen for TestFlight (internal testers only).
+# =============================================================================
+# One workflow, started by hand in Codemagic (no `triggering:` block), so that pushes
+# never use macOS minutes. GitHub Actions (.github/workflows/ci.yml) tests and launches
+# the app on the simulator; this file only signs and uploads.
+#
+# Needed once in Codemagic and App Store Connect (nothing secret lives in this file):
+#   - Teams > Integrations > App Store Connect: an API key named "SalonManager ASC Key".
+#   - A variable group "code-signing" with the secret CERTIFICATE_PRIVATE_KEY
+#     (RSA private key of the iOS Distribution certificate).
+#   - An app record in App Store Connect for the bundle id in iosApp/project.yml.
+# The SPAR keys are NOT part of this build: type them in under Einstellungen in the app.
+# =============================================================================
+
+workflows:
+  ios-testflight:
+    name: iOS · TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: SalonManager ASC Key
+    environment:
+      groups:
+        - code-signing # CERTIFICATE_PRIVATE_KEY
+      java: 21
+      # The Xcode version the GitHub CI tests with. The app is a SwiftUI App with a WindowGroup
+      # (scene life cycle), so a later move to Xcode 27 does not hit the "no scenes" launch crash.
+      xcode: "26.6"
+    cache:
+      cache_paths:
+        - ~/.gradle/caches # not ~/.gradle as a whole (Codemagic docs)
+        - ~/.konan
+    scripts:
+      - name: Check the bundle id
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          # Fails for at.spar... and ...spar... ids. The id comes from iosApp/project.yml only.
+          BUNDLE_ID="$(iosApp/scripts/check-bundle-id.sh)"
+          echo "BUNDLE_ID=$BUNDLE_ID" >> "$CM_ENV"
+          echo "bundle id: $BUNDLE_ID"
+      - name: Install XcodeGen and generate the Xcode project
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen --version
+          cd iosApp
+          xcodegen generate
+          plutil -lint Groschen/Info.plist Groschen/PrivacyInfo.xcprivacy
+      - name: Set up code signing (certificate and App Store profile)
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          keychain initialize
+          # Reads CERTIFICATE_PRIVATE_KEY from the environment: reuses the iOS Distribution
+          # certificate or creates one, and creates the App Store profile for the bundle id.
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+          # testFlightInternalTestingOnly: the build can only go to internal testers.
+          xcode-project use-profiles \
+            --project iosApp/Groschen.xcodeproj \
+            --custom-export-options='{"testFlightInternalTestingOnly": true}'
+
+          # Fail here with a clear message if no profile for the bundle id was saved.
+          FOUND=""
+          for DIR in "$HOME/Library/MobileDevice/Provisioning Profiles" \
+                     "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            [ -d "$DIR" ] || continue
+            for PROFILE in "$DIR"/*.mobileprovision; do
+              [ -f "$PROFILE" ] || continue
+              if security cms -D -i "$PROFILE" | grep -qF "$BUNDLE_ID"; then
+                FOUND="$PROFILE"
+                break 2
+              fi
+            done
+          done
+          if [ -z "$FOUND" ]; then
+            echo "ERROR: no provisioning profile for $BUNDLE_ID after fetch-signing-files." >&2
+            exit 1
+          fi
+          echo "OK: provisioning profile for $BUNDLE_ID found."
+      - name: Next build number (latest TestFlight build + 1)
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          # The app record must exist in App Store Connect. Looking it up by bundle id needs no
+          # extra variable. Any failure of the lookup stops the build here (set -e).
+          APPS_JSON="$(app-store-connect apps list --bundle-id-identifier "$BUNDLE_ID" --strict-match-identifier --json)"
+          APP_ID="$(printf '%s' "$APPS_JSON" | python3 -c '
+          import json, sys
+          apps = json.load(sys.stdin)
+          print(apps[0]["id"] if apps else "")
+          ')"
+          if [ -z "$APP_ID" ]; then
+            echo "ERROR: no app with bundle id $BUNDLE_ID in App Store Connect." >&2
+            echo "       Create the app record first (App Store Connect > Apps > +)." >&2
+            exit 1
+          fi
+          # Prints nothing and exits 0 when TestFlight has no build yet.
+          LATEST="$(app-store-connect get-latest-testflight-build-number "$APP_ID" --all-versions)"
+          case "$LATEST" in
+            "") NEXT=1; echo "No TestFlight build yet: starting at 1." ;;
+            *[!0-9]*) echo "ERROR: unexpected answer for the latest build number: '$LATEST'" >&2; exit 1 ;;
+            *) NEXT=$((LATEST + 1)); echo "Latest TestFlight build is $LATEST: building $NEXT." ;;
+          esac
+          echo "NEXT_BUILD_NUMBER=$NEXT" >> "$CM_ENV"
+      - name: Build the signed IPA
+        script: |
+          #!/bin/bash
+          set -uo pipefail
+          # The pre-build phase of the project runs Gradle and builds the GroschenShared framework.
+          # CURRENT_PROJECT_VERSION overrides the 1 from project.yml (CFBundleVersion).
+          if ! xcode-project build-ipa \
+              --project iosApp/Groschen.xcodeproj \
+              --scheme Groschen \
+              --archive-xcargs "CURRENT_PROJECT_VERSION=$NEXT_BUILD_NUMBER COMPILER_INDEX_STORE_ENABLE=NO"; then
+            echo "build-ipa failed. Errors and the tail of the newest xcodebuild log:"
+            LOG="$(ls -t /tmp/xcodebuild_logs/*.log 2>/dev/null | head -n 1)"
+            if [ -n "$LOG" ]; then
+              grep -nE "error:|\*\* (ARCHIVE|EXPORT) FAILED|FAILURE:|What went wrong" "$LOG" | head -n 60
+              tail -n 150 "$LOG"
+            else
+              echo "(no log in /tmp/xcodebuild_logs)"
+            fi
+            exit 1
+          fi
+      - name: Check the IPA
+        script: |
+          #!/bin/bash
+          set -euo pipefail
+          IPA="$(ls build/ios/ipa/*.ipa | head -n 1)"
+          echo "IPA: $IPA"
+          WORK="$(mktemp -d)"
+          unzip -q "$IPA" -d "$WORK"
+          PLIST="$(ls -d "$WORK"/Payload/*.app)/Info.plist"
+          pb() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST"; }
+          echo "id=$(pb CFBundleIdentifier) version=$(pb CFBundleShortVersionString) build=$(pb CFBundleVersion)"
+          [ "$(pb CFBundleIdentifier)" = "$BUNDLE_ID" ] || { echo "ERROR: wrong bundle id in the IPA" >&2; exit 1; }
+          [ "$(pb CFBundleVersion)" = "$NEXT_BUILD_NUMBER" ] || { echo "ERROR: build number in the IPA is not $NEXT_BUILD_NUMBER" >&2; exit 1; }
+          [ "$(pb CADisableMinimumFrameDurationOnPhone)" = "true" ] || { echo "ERROR: CADisableMinimumFrameDurationOnPhone missing" >&2; exit 1; }
+          rm -rf "$WORK"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload to App Store Connect only. Internal testers (the team in App Store Connect) can
+        # install the build once processing is done. `true` would also send it to beta review
+        # for external testers, which needs test information filled in in App Store Connect.
+        submit_to_testflight: false
