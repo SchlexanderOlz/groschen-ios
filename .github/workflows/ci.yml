@@ -57,6 +57,24 @@ jobs:
           restore-keys: konan-${{ runner.os }}-
       - name: iOS simulator tests
         run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test --continue --console=plain
+      # A test task without tests is green, too: count them per module.
+      - name: iOS test counts
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, sys, xml.etree.ElementTree as ET
+          empty = []
+          for module in ["core/model", "core/barcode", "core/ledger", "spar-integration"]:
+              suites = [ET.parse(f).getroot() for f in glob.glob(f"{module}/build/test-results/iosSimulatorArm64Test/*.xml")]
+              tests = sum(int(s.get("tests")) for s in suites)
+              failed = sum(int(s.get("failures")) + int(s.get("errors")) for s in suites)
+              print(f"{module}: {tests} tests, {failed} failed")
+              for s in suites:
+                  print(f"  {s.get('name')}: {s.get('tests')}")
+              if tests == 0:
+                  empty.append(module)
+          sys.exit(f"no tests ran in {empty}" if empty else 0)
+          PY
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
