@@ -86,3 +86,14 @@ fun formatIsoDateRange(fromIso: String, toIso: String): String {
     val to = ViennaTime.parseIsoToInstantOrNull(toIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilliseconds()) } ?: toIso
     return "$from – $to"
 }
+
+private val GERMAN_MONTH_NAMES = listOf(
+    "Januar", "Februar", "März", "April", "Mai", "Juni",
+    "Juli", "August", "September", "Oktober", "November", "Dezember",
+)
+
+/**
+ * The full German name of [month] (1 = Januar). A fixed list, the same on every platform; on Android the old code
+ * asked `java.time` for it, and a test compares the two. A number outside 1..12 is shown as the number.
+ */
+fun germanMonthName(month: Int): String = GERMAN_MONTH_NAMES.getOrNull(month - 1) ?: month.toString()

@@ -645,6 +645,14 @@ class GroschenViewModel(
         }
     }
 
+    /**
+     * A backup file could not be written or read (the file dialogs live in the UI). The user must see it: a backup
+     * that was never written is data loss. [message] is the German text from `BackupFileMessages`.
+     */
+    fun reportBackupFileProblem(message: String) {
+        postMessage(message)
+    }
+
     fun wipePersonalArchiveExplicitly(confirmationPhrase: String) {
         viewModelScope.launch {
             try {

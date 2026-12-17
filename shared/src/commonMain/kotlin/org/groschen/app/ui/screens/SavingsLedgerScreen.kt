@@ -1,7 +1,5 @@
 package org.groschen.app.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,18 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import java.time.Month
-import java.time.format.TextStyle
-import java.util.Locale
 import org.groschen.app.ui.components.EmptyPlaceholder
 import org.groschen.app.ui.components.KeyValueLine
 import org.groschen.app.ui.components.SectionHeader
 import org.groschen.app.ui.components.formatEuroCents
+import org.groschen.app.ui.components.germanMonthName
 import org.groschen.app.ui.components.toDisplayLabel
 import org.groschen.app.ui.dialogs.AddSavingsEntryDialog
 import org.groschen.app.ui.dialogs.CorrectionEntryDialog
@@ -76,43 +71,20 @@ fun SavingsLedgerScreen(
     onSubmitReversal: (targetEntryId: String, reason: String) -> Unit,
     onGenerateBackup: (onReady: ((String) -> Unit)?) -> Unit,
     onImportBackupJson: (String) -> Unit,
+    onBackupFileProblem: (String) -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAddDialog by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<SavingsLedgerEntry?>(null) }
     var showImportPasteDialog by remember { mutableStateOf(false) }
-    var pendingExportJson by remember { mutableStateOf<String?>(null) }
-
-    val context = LocalContext.current
+    // The suspending LocalClipboard has no entry factory in common code (ClipEntry is platform specific);
+    // this one copies plain text on Android and iOS.
     @Suppress("DEPRECATION")
     val clipboard = LocalClipboardManager.current
-
-    val exportFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        val content = pendingExportJson
-        if (uri != null && content != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { os ->
-                    os.write(content.toByteArray(Charsets.UTF_8))
-                }
-            }
-        }
-        pendingExportJson = null
-    }
-
-    val importFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val raw = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText()
-            }.getOrNull()
-            if (!raw.isNullOrBlank()) {
-                onImportBackupJson(raw)
-            }
-        }
-    }
+    val backupFiles = rememberBackupFileHandler(
+        onImportBackupJson = onImportBackupJson,
+        onProblem = onBackupFileProblem,
+    )
 
     Column(modifier = Modifier.fillMaxSize()) {
         Card(
@@ -175,14 +147,11 @@ fun SavingsLedgerScreen(
                 lastExportedJson = lastExportedJson,
                 lastImportResult = lastImportResult,
                 onExportFile = {
-                    onGenerateBackup { exported ->
-                        pendingExportJson = exported
-                        exportFileLauncher.launch("groschen-backup.json")
-                    }
+                    onGenerateBackup { exported -> backupFiles.export(exported) }
                 },
                 onPreviewExport = { onGenerateBackup(null) },
                 onCopyExport = { json -> clipboard.setText(AnnotatedString(json)) },
-                onImportFile = { importFileLauncher.launch(arrayOf("application/json", "text/plain")) },
+                onImportFile = { backupFiles.pickImport() },
                 onImportPaste = { showImportPasteDialog = true },
             )
         }
@@ -325,7 +294,7 @@ private fun SavingsStatsTab(summary: LedgerSnapshotSummary) {
         item {
             StatsCard(title = "Pro Monat") {
                 summary.monthlyStats.take(12).forEach { m ->
-                    val monthName = Month.of(m.month).getDisplayName(TextStyle.FULL, Locale.GERMAN)
+                    val monthName = germanMonthName(m.month)
                     KeyValueLine(
                         label = "$monthName ${m.year}",
                         value = formatEuroCents(m.totalSavingsCents, summary.currency),

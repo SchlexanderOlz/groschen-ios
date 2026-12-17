@@ -175,6 +175,7 @@ fun GroschenApp(
                     },
                     onGenerateBackup = { onReady -> viewModel.generateBackupJson(onReady) },
                     onImportBackupJson = { raw -> viewModel.importBackupJson(raw) },
+                    onBackupFileProblem = { message -> viewModel.reportBackupFileProblem(message) },
                 )
             }
 
