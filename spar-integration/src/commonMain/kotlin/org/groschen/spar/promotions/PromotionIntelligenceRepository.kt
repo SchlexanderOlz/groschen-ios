@@ -25,6 +25,7 @@ import org.groschen.core.model.StatusAuthority
 import org.groschen.core.model.ViennaTime
 import org.groschen.core.model.VoucherBenefit
 import org.groschen.core.model.VoucherHintSettings
+import org.groschen.spar.notifications.ExpiryReminderScheduler
 import org.groschen.spar.storage.deleteStoredFile
 import org.groschen.spar.storage.readStoredFile
 import org.groschen.spar.storage.storedFileSizeOrNull
@@ -91,6 +92,11 @@ class PromotionIntelligenceRepository(
      * file is never written on the main thread; the default keeps the caller's context.
      */
     private val ioContext: CoroutineContext = EmptyCoroutineContext,
+    /**
+     * Told about the archive after every successful refresh and after clearing, so a platform can keep its
+     * local expiry reminders in step. A failure here never fails the refresh.
+     */
+    private val reminderScheduler: ExpiryReminderScheduler = ExpiryReminderScheduler.None,
 ) {
     /**
      * Mutual exclusion for the merge-and-persist blocks. They contain no network call, so the lock is
@@ -127,7 +133,7 @@ class PromotionIntelligenceRepository(
             null
         }
 
-        return lock.withLock {
+        val refreshed = lock.withLock {
             val prev = _state.value
             val sameIdentity = prev.lastRefreshIdentityFingerprint == null ||
                 prev.lastRefreshIdentityFingerprint == identityFingerprint
@@ -171,6 +177,8 @@ class PromotionIntelligenceRepository(
             persistLocked(nextState)
             nextState
         }
+        rescheduleReminders(refreshed)
+        return refreshed
     }
 
     suspend fun loadJokerDetail(cdcUid: String, jokerId: String): JokerBenefit {
@@ -228,6 +236,11 @@ class PromotionIntelligenceRepository(
                 _state.value = PromotionArchiveState()
             }
         }
+        rescheduleReminders(PromotionArchiveState())
+    }
+
+    private suspend fun rescheduleReminders(state: PromotionArchiveState) {
+        runCatchingExceptCancellation { reminderScheduler.reschedule(state) }
     }
 
     private fun reconcileJokers(
