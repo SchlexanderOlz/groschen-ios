@@ -20,7 +20,7 @@ val sparDefaultEnabled = ((findProperty("groschen.sparIntegrationDefaultEnabled"
 
 android {
     namespace = "org.groschen.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = configuredAppId

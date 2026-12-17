@@ -73,7 +73,7 @@ val generateGroschenBuildConfig = tasks.register<GenerateGroschenBuildConfig>("g
 kotlin {
     android {
         namespace = "org.groschen.spar"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 28
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -106,11 +106,7 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.androidx.work.runtime.ktx)
 
-            // Ktor 3.6.2 asks for OkHttp 5.5.1, which needs compileSdk 37. The project stays on compileSdk 36 and so on the
-            // OkHttp it has always used.
-            implementation("com.squareup.okhttp3:okhttp") {
-                version { strictly(libs.versions.okhttp.get()) }
-            }
+            implementation(libs.okhttp)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.kotlinx.coroutines.android)
         }

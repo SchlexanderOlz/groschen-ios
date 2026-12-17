@@ -8,7 +8,7 @@ plugins {
 kotlin {
     android {
         namespace = "org.groschen.core.barcode"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 28
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
