@@ -1,7 +1,6 @@
 package org.groschen.core.barcode
 
-import android.graphics.Bitmap
-import android.graphics.Color
+import kotlin.math.roundToInt
 
 /**
  * Standards-compliant ISO/IEC 15417 Code 128 encoder, high-contrast pixel renderer,
@@ -168,7 +167,7 @@ object Code128Barcode {
         require(quietZoneModules >= 10) { "ISO/IEC 15417 requires at least 10X quiet zones." }
         for (ch in payload) {
             require(ch.code in 32..126) {
-                "Unsupported non-printable ASCII char U+%04X in Code 128 payload.".format(ch.code)
+                "Unsupported non-printable ASCII char U+${ch.code.toString(16).uppercase().padStart(4, '0')} in Code 128 payload."
             }
         }
 
@@ -281,31 +280,9 @@ object Code128Barcode {
         val allPixels = IntArray(widthPx * totalHeightPx)
         for (y in 0 until totalHeightPx) {
             val srcRow = if (y in barTop until barBottom) barRowPixels else rowPixels
-            System.arraycopy(srcRow, 0, allPixels, y * widthPx, widthPx)
+            srcRow.copyInto(allPixels, destinationOffset = y * widthPx)
         }
         return BarcodeRaster(widthPx, totalHeightPx, allPixels)
-    }
-
-    /**
-     * Renders an [EncodedCode128] into a crisp, unblurred, pure black-and-white Android [Bitmap].
-     */
-    fun renderHighContrastBitmap(
-        payload: String,
-        moduleWidthPx: Int = 5,
-        targetAspectRatio: Float = 1.76f,
-        verticalPaddingPx: Int = 24,
-        quietZoneModules: Int = DEFAULT_QUIET_ZONE_MODULES,
-    ): Bitmap {
-        val raster = renderHighContrastRaster(
-            payload = payload,
-            moduleWidthPx = moduleWidthPx,
-            targetAspectRatio = targetAspectRatio,
-            verticalPaddingPx = verticalPaddingPx,
-            quietZoneModules = quietZoneModules,
-        )
-        return Bitmap.createBitmap(raster.widthPx, raster.heightPx, Bitmap.Config.ARGB_8888).apply {
-            setPixels(raster.argbPixels, 0, raster.widthPx, 0, 0, raster.widthPx, raster.heightPx)
-        }
     }
 
     /**
@@ -353,7 +330,7 @@ object Code128Barcode {
         val leftQuietModules = firstBlack / unitPx
         val rightQuietModules = (argbRow.size - 1 - lastBlack) / unitPx
         require(leftQuietModules >= 9.5 && rightQuietModules >= 9.5) {
-            "Insufficient quiet zone (left=${"%.1f".format(leftQuietModules)}X, right=${"%.1f".format(rightQuietModules)}X)"
+            "Insufficient quiet zone (left=${oneDecimal(leftQuietModules)}X, right=${oneDecimal(rightQuietModules)}X)"
         }
 
         val symbolCount = (runs.size - 7) / 6
@@ -396,7 +373,7 @@ object Code128Barcode {
             if (inSetC) {
                 when (sym) {
                     CODE_B -> inSetC = false
-                    in 0..99 -> sb.append("%02d".format(sym))
+                    in 0..99 -> sb.append(sym.toString().padStart(2, '0'))
                     else -> throw IllegalArgumentException("Unsupported Subset C symbol $sym")
                 }
             } else {
@@ -408,6 +385,11 @@ object Code128Barcode {
             }
         }
         return sb.toString()
+    }
+
+    private fun oneDecimal(value: Double): String {
+        val tenths = (value * 10).roundToInt()
+        return "${tenths / 10}.${tenths % 10}"
     }
 
     private fun countConsecutiveDigits(s: String, start: Int): Int {

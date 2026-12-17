@@ -7,7 +7,7 @@ import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -54,12 +54,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,6 +72,7 @@ import kotlinx.coroutines.delay
 import org.groschen.app.ui.theme.CheckoutCardSurface
 import org.groschen.app.ui.theme.StatusDanger
 import org.groschen.app.ui.theme.StatusWarning
+import org.groschen.core.barcode.BarcodeGeometry
 import org.groschen.core.barcode.Code128Barcode
 import org.groschen.core.barcode.SparCodeGenerator
 import org.groschen.core.model.AuthLifecycleState
@@ -256,25 +260,35 @@ private fun CheckoutBarcodeCard(
                         animationSpec = tween(durationMillis = 100),
                         label = "spar_code_crossfade",
                     ) { payload ->
-                        val bitmap = remember(payload) {
-                            Code128Barcode.renderHighContrastBitmap(
-                                payload = payload,
-                                moduleWidthPx = 6,
-                                targetAspectRatio = 1.76f,
-                                quietZoneModules = Code128Barcode.DEFAULT_QUIET_ZONE_MODULES,
-                            ).asImageBitmap()
+                        val encoded = remember(payload) {
+                            Code128Barcode.encode(payload, Code128Barcode.DEFAULT_QUIET_ZONE_MODULES)
                         }
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = "SPAR-Code Barcode",
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
+                        // Bars are whole-pixel rectangles, pure black on pure white, with an integer module width
+                        // (see BarcodeGeometry): no scaling or filtering that could blur or distort a module.
+                        Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1.76f)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color.White),
-                        )
+                                .background(Color.White)
+                                .semantics {
+                                    contentDescription = "SPAR-Code Barcode"
+                                    role = Role.Image
+                                },
+                        ) {
+                            val widthPx = size.width.toInt()
+                            val heightPx = size.height.toInt()
+                            if (widthPx > 0 && heightPx > 0) {
+                                val layout = BarcodeGeometry.layout(encoded.modules, widthPx, heightPx)
+                                for (bar in layout.bars) {
+                                    drawRect(
+                                        color = Color.Black,
+                                        topLeft = Offset(bar.x.toFloat(), bar.y.toFloat()),
+                                        size = Size(bar.width.toFloat(), bar.height.toFloat()),
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(12.dp))
