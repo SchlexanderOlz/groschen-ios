@@ -10,7 +10,10 @@ class GroschenApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        container = GroschenAppContainer.createProduction(this)
+        container = GroschenAppContainer.createProduction(
+            context = this,
+            sparIntegrationDefaultEnabled = BuildConfig.SPAR_INTEGRATION_DEFAULT_ENABLED,
+        )
         // Schedule purely local expiry reminders (zero external push / FCM SDKs)
         runCatching { PromotionExpiryWorker.schedulePeriodicCheck(this) }
     }

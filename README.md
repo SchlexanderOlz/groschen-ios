@@ -16,17 +16,18 @@ Groschen is an unofficial, privacy-focused Android companion for SPAR Austria an
 - `:core:barcode` — `ServerTimeClock`, `SparCodeGenerator` (AES-GCM + 15s HMAC-SHA1 TOTP), and `Code128Barcode` encoder/renderer.
 - `:core:ledger` — Room database, analytics, duplicate detection, and JSON backup/restore. Has no dependency on `:spar-integration`.
 - `:spar-integration` — SAP CDC OAuth1 auth, 24h JWT refresh, encrypted credential vault, SPAR ID Service, promotions, receipts, and WorkManager expiry checks.
-- `:app` — Jetpack Compose + Material 3 UI.
+- `:shared` — Kotlin Multiplatform library (Android target for now): Jetpack Compose + Material 3 UI, view model and app container.
+- `:androidApp` — Android application shell: `MainActivity`, `GroschenApplication`, manifest and resources.
 
 ## Building
 
 Requires Android Studio / Android SDK (`compileSdk 36`, `minSdk 28`) and the included Gradle Wrapper:
 
 ```bash
-./gradlew clean :core:model:test testDebugUnitTest assembleDebug
+./gradlew clean testAndroidHostTest :androidApp:assembleDebug
 ```
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The debug APK is written to `androidApp/build/outputs/apk/debug/androidApp-debug.apk`.
 
 ### Interop keys (for SPAR API & checkout barcode)
 
@@ -46,16 +47,16 @@ spar.totp.pepper=...
 
 ```bash
 # Override applicationId before any public build (default: org.example.groschen)
-./gradlew assembleRelease -Pgroschen.applicationId=your.domain.groschen
+./gradlew :androidApp:assembleRelease -Pgroschen.applicationId=your.domain.groschen
 
 # Build with SPAR network integration disabled by default
-./gradlew assembleDebug -Pgroschen.sparIntegrationDefaultEnabled=false
+./gradlew :androidApp:assembleDebug -Pgroschen.sparIntegrationDefaultEnabled=false
 ```
 
 ### Installing via ADB
 
 ```bash
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r androidApp/build/outputs/apk/debug/androidApp-debug.apk
 ```
 
 If multiple devices are connected (e.g. Waydroid + a USB phone), pass `-s <serial>` from `adb devices -l`.

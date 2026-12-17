@@ -95,7 +95,10 @@ open class GroschenAppContainer(
     companion object {
         private const val VAULT_FILENAME = "groschen_identity_vault.bin"
 
-        fun createProduction(context: Context): GroschenAppContainer {
+        fun createProduction(
+            context: Context,
+            sparIntegrationDefaultEnabled: Boolean,
+        ): GroschenAppContainer {
             val appCtx = context.applicationContext
             val ledgerDb = GroschenLedgerDatabase.buildPersistent(appCtx)
             val ledgerRepo = PersonalSavingsLedgerRepository(RoomLedgerStore(ledgerDb))
@@ -110,7 +113,7 @@ open class GroschenAppContainer(
                 cipherProvider = AndroidKeyStoreAesGcmCipherProvider(),
             )
             val baseDefaults = SparInteropConfig.fromLocalBuildDefaults(
-                sparNetworkEnabled = BuildConfig.SPAR_INTEGRATION_DEFAULT_ENABLED,
+                sparNetworkEnabled = sparIntegrationDefaultEnabled,
             )
 
             val archiveBridge = object : IdentityArchiveBridge {
