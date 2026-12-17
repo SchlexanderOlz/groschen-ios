@@ -63,7 +63,7 @@ class ReceiptSyncCoordinator(
         val candidates = fetchResult.items.map { item ->
             IncomingReceiptCandidate(
                 receiptReference = item.receiptReference,
-                transactionDateEpochMs = ViennaTime.parseIsoToInstantOrNull(item.transactionIsoOrDate)?.toEpochMilli(),
+                transactionDateEpochMs = ViennaTime.parseIsoToInstantOrNull(item.transactionIsoOrDate)?.toEpochMilliseconds(),
                 storeLabel = item.storeLabel,
                 grossTotalCents = item.grossTotalTextOrCents,
                 serverConfirmedSavingsCents = item.serverConfirmedSavingsCents,

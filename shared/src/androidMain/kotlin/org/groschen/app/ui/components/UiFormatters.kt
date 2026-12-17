@@ -69,11 +69,11 @@ fun formatCentsForInput(cents: Long): String =
 
 fun formatIsoDateTime(iso: String): String =
     ViennaTime.parseIsoToInstantOrNull(iso)
-        ?.let { ViennaTime.formatViennaDateTime(it.toEpochMilli()) }
+        ?.let { ViennaTime.formatViennaDateTime(it.toEpochMilliseconds()) }
         ?: iso
 
 fun formatIsoDateRange(fromIso: String, toIso: String): String {
-    val from = ViennaTime.parseIsoToInstantOrNull(fromIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilli()) } ?: fromIso
-    val to = ViennaTime.parseIsoToInstantOrNull(toIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilli()) } ?: toIso
+    val from = ViennaTime.parseIsoToInstantOrNull(fromIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilliseconds()) } ?: fromIso
+    val to = ViennaTime.parseIsoToInstantOrNull(toIso)?.let { ViennaTime.formatViennaDate(it.toEpochMilliseconds()) } ?: toIso
     return "$from – $to"
 }

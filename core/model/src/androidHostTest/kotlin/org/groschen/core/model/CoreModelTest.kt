@@ -53,11 +53,11 @@ class CoreModelTest {
         // 2026-12-06T23:00:00Z is Monday 2026-12-07 00:00 CET in Vienna!
         val instant = ViennaTime.parseIsoToInstantOrNull("2026-12-06T23:00:00Z")
         assertThat(instant).isNotNull()
-        assertThat(ViennaTime.formatViennaDateTime(instant!!.toEpochMilli())).isEqualTo("07.12.2026 00:00")
+        assertThat(ViennaTime.formatViennaDateTime(instant!!.toEpochMilliseconds())).isEqualTo("07.12.2026 00:00")
 
         // Offset-less fractional ISO string defaults to Europe/Vienna (fixing S6)
         val localIso = ViennaTime.parseIsoToInstantOrNull("2026-12-10T14:30:00.500")
         assertThat(localIso).isNotNull()
-        assertThat(ViennaTime.formatViennaDateTime(localIso!!.toEpochMilli())).isEqualTo("10.12.2026 14:30")
+        assertThat(ViennaTime.formatViennaDateTime(localIso!!.toEpochMilliseconds())).isEqualTo("10.12.2026 14:30")
     }
 }

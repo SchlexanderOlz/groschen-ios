@@ -450,7 +450,7 @@ class PromotionIntelligenceRepository(
     }
 
     private fun formatIsoForSummary(iso: String): String =
-        ViennaTime.parseIsoToInstantOrNull(iso)?.let { ViennaTime.formatViennaDateTime(it.toEpochMilli()) } ?: iso
+        ViennaTime.parseIsoToInstantOrNull(iso)?.let { ViennaTime.formatViennaDateTime(it.toEpochMilliseconds()) } ?: iso
 
     private fun loadFromDisk(): PromotionArchiveState {
         if (!storageFile.exists() || storageFile.length() == 0L) return PromotionArchiveState()

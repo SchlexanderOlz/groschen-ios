@@ -40,8 +40,8 @@ class RoomLedgerPersistenceTest {
 
     @Test
     fun `room ledger persists entries, receipts, and identity history across identity resets`() = runTest {
-        val t1 = ViennaTime.parseIsoToInstantOrNull("2026-12-08T09:00:00Z")!!.toEpochMilli()
-        val t2 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T15:30:00Z")!!.toEpochMilli()
+        val t1 = ViennaTime.parseIsoToInstantOrNull("2026-12-08T09:00:00Z")!!.toEpochMilliseconds()
+        val t2 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T15:30:00Z")!!.toEpochMilliseconds()
 
         // Identity 1 active -> records savings + receipt
         repo.upsertIdentityHistory(

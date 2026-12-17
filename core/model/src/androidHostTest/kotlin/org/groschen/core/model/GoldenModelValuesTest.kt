@@ -78,7 +78,7 @@ class GoldenModelValuesTest {
             "2026-10-25T02:30:00" to 1_792_888_200_000L,
         )
         for ((iso, epochMs) in expected) {
-            assertEquals(epochMs, ViennaTime.parseIsoToInstantOrNull(iso)?.toEpochMilli(), "input '$iso'")
+            assertEquals(epochMs, ViennaTime.parseIsoToInstantOrNull(iso)?.toEpochMilliseconds(), "input '$iso'")
         }
         for (iso in listOf(null, "", "morgen", "2026-13-01", "2026-02-30")) {
             assertNull(ViennaTime.parseIsoToInstantOrNull(iso), "input '$iso'")

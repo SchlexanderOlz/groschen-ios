@@ -2,6 +2,7 @@ package org.groschen.core.ledger
 
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import kotlinx.datetime.number
 import org.groschen.core.model.ArchivedReceiptRecord
 import org.groschen.core.model.BenefitCategory
 import org.groschen.core.model.CategorySavingsStat
@@ -167,7 +168,7 @@ object LedgerAnalyticsEngine {
             .map { (ym, list) ->
                 MonthlySavingsStat(
                     year = ym.year,
-                    month = ym.monthValue,
+                    month = ym.month.number,
                     totalSavingsCents = list.sumOf { it.amountCents },
                     tripCount = list.map { effectiveTripKey(it) }.distinct().size,
                     entryCount = list.count { it.entryKind == SavingsEntryKind.SAVINGS_RECORD },

@@ -18,7 +18,7 @@ class PersonalSavingsLedgerTest {
 
     @Test
     fun `integer-cent calculations, traceable corrections, reversals, and all analytics dimensions reconcile identically`() = runTest {
-        var nowMs = ViennaTime.parseIsoToInstantOrNull("2026-12-10T10:00:00Z")!!.toEpochMilli()
+        var nowMs = ViennaTime.parseIsoToInstantOrNull("2026-12-10T10:00:00Z")!!.toEpochMilliseconds()
         val repo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { nowMs })
 
         val e1 = repo.recordManualSavings(
@@ -115,9 +115,9 @@ class PersonalSavingsLedgerTest {
         val repo = PersonalSavingsLedgerRepository(InMemoryLedgerStore())
 
         // 2026-12-31T22:30:00Z is 2026-12-31 23:30 CET in Vienna (stays in Dec 2026)
-        val decViennaMs = ViennaTime.parseIsoToInstantOrNull("2026-12-31T22:30:00Z")!!.toEpochMilli()
+        val decViennaMs = ViennaTime.parseIsoToInstantOrNull("2026-12-31T22:30:00Z")!!.toEpochMilliseconds()
         // 2026-12-31T23:30:00Z is 2027-01-01 00:30 CET in Vienna (rolls into Jan 2027!)
-        val janViennaMs = ViennaTime.parseIsoToInstantOrNull("2026-12-31T23:30:00Z")!!.toEpochMilli()
+        val janViennaMs = ViennaTime.parseIsoToInstantOrNull("2026-12-31T23:30:00Z")!!.toEpochMilliseconds()
 
         repo.recordManualSavings(amountCents = 150L, transactionDateEpochMs = decViennaMs)
         repo.recordManualSavings(amountCents = 250L, transactionDateEpochMs = janViennaMs)
@@ -132,7 +132,7 @@ class PersonalSavingsLedgerTest {
 
     @Test
     fun `receipt ingestion deduplicates idempotently, flags close duplicates without discarding, and supports distinct confirmation`() = runTest {
-        val t0 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T14:00:00Z")!!.toEpochMilli()
+        val t0 = ViennaTime.parseIsoToInstantOrNull("2026-12-10T14:00:00Z")!!.toEpochMilliseconds()
         val repo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { t0 })
 
         // 1. Receipt with stable server reference + explicit savings
@@ -225,7 +225,7 @@ class PersonalSavingsLedgerTest {
 
     @Test
     fun `versioned JSON backup export and atomic restore protect against duplicates and reject invalid schemas`() = runTest {
-        val nowMs = ViennaTime.parseIsoToInstantOrNull("2026-12-10T12:00:00Z")!!.toEpochMilli()
+        val nowMs = ViennaTime.parseIsoToInstantOrNull("2026-12-10T12:00:00Z")!!.toEpochMilliseconds()
         val sourceRepo = PersonalSavingsLedgerRepository(InMemoryLedgerStore(), clockEpochMs = { nowMs })
 
         sourceRepo.upsertIdentityHistory(
