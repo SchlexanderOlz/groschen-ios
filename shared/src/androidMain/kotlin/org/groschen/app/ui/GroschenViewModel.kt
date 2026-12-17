@@ -161,7 +161,7 @@ class GroschenViewModel(
     }
 
     fun discardStagedOnboarding() {
-        viewModelScope.launch {
+        launchReporting("Verwerfen fehlgeschlagen") {
             withContext(ioDispatcher) {
                 container.identityManager.discardStagedOnboardingExplicitly()
             }
@@ -244,7 +244,7 @@ class GroschenViewModel(
     }
 
     fun setSparNetworkEnabled(enabled: Boolean) {
-        viewModelScope.launch {
+        launchReporting("Umschalten fehlgeschlagen") {
             withContext(ioDispatcher) {
                 container.identityManager.updateInteropSettings(sparNetworkEnabled = enabled)
             }
@@ -262,7 +262,7 @@ class GroschenViewModel(
         totpAesKey: String,
         totpPepper: String,
     ) {
-        viewModelScope.launch {
+        launchReporting("Speichern fehlgeschlagen") {
             withContext(ioDispatcher) {
                 container.identityManager.updateInteropSettings(
                     cdcDomain = cdcDomain,
@@ -641,6 +641,18 @@ class GroschenViewModel(
     fun clearDiagnostics() {
         container.diagnosticsRecorder.clear()
         postMessage("Diagnose-Protokoll geleert.")
+    }
+
+    /** Runs [block] in the view model scope; a failure becomes a message instead of an uncaught exception. */
+    private fun launchReporting(failurePrefix: String, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
+                postMessage("$failurePrefix: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
+            }
+        }
     }
 
     private fun postMessage(msg: String) {

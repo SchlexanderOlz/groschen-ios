@@ -85,7 +85,17 @@ data class StoredVaultPayload(
             "hasSparId=$hasSparIdProvisioned, secrets=${Redactor.REDACTED})"
 }
 
+/**
+ * The vault exists but cannot be read right now: the file is protected while the phone is locked, or the key store
+ * refuses the key. Not a broken vault. Whoever gets this must not save an empty payload over it.
+ */
+class VaultUnavailableException(cause: Throwable) : IllegalStateException(
+    "Die gespeicherten Zugangsdaten sind gerade nicht lesbar. Bitte das Gerät entsperren und noch einmal versuchen.",
+    cause,
+)
+
 interface CredentialVault {
+    /** Throws [VaultUnavailableException] when a later attempt may succeed, anything else when the vault is broken. */
     fun load(): StoredVaultPayload
     fun save(payload: StoredVaultPayload)
     fun wipeIdentityPreservingInteropSettings(): StoredVaultPayload

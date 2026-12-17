@@ -36,6 +36,7 @@ import org.groschen.spar.id.SparIdServiceClient
 import org.groschen.spar.util.runCatchingExceptCancellation
 import org.groschen.spar.vault.CredentialVault
 import org.groschen.spar.vault.StoredVaultPayload
+import org.groschen.spar.vault.VaultUnavailableException
 
 /**
  * Decoupled bridge allowing [IdentityLifecycleManager] to record non-secret identity lifecycle
@@ -106,8 +107,18 @@ class IdentityLifecycleManager(
      */
     private val lock = Mutex()
 
+    /**
+     * The vault could not be read at start (phone locked, key store refuses the key). [vaultState] is then only a
+     * placeholder and must never be saved: [loadVaultIfUnavailable] reads the vault again before anything changes.
+     */
     @Volatile
-    private var vaultState: StoredVaultPayload = runCatching { vault.load() }.getOrDefault(StoredVaultPayload())
+    private var vaultUnavailable: Boolean = false
+
+    @Volatile
+    private var vaultState: StoredVaultPayload = runCatching { vault.load() }.getOrElse { exc ->
+        vaultUnavailable = exc is VaultUnavailableException
+        StoredVaultPayload()
+    }
 
     @Volatile
     private var sessionInvalidated: Boolean = false
@@ -126,11 +137,32 @@ class IdentityLifecycleManager(
     val status: StateFlow<IdentityStatusSnapshot> = _status.asStateFlow()
 
     init {
-        cdcClient.seedDeviceTokens(
-            gmid = vaultState.gmid,
-            ucid = vaultState.ucid,
-            refreshTimeMs = vaultState.gmidRefreshTimeMs,
-        )
+        seedDeviceTokens()
+    }
+
+    private fun seedDeviceTokens() {
+        val v = vaultState
+        cdcClient.seedDeviceTokens(gmid = v.gmid, ucid = v.ucid, refreshTimeMs = v.gmidRefreshTimeMs)
+    }
+
+    /**
+     * Reads the vault again if it was not readable so far. Every operation that uses or changes the stored identity
+     * starts with this. Throws [VaultUnavailableException] while the vault stays unreadable.
+     */
+    private suspend fun loadVaultIfUnavailable() {
+        if (!vaultUnavailable) return
+        lock.withLock {
+            if (!vaultUnavailable) return
+            withContext(NonCancellable + ioContext) {
+                vaultState = runCatching { vault.load() }.getOrElse { exc ->
+                    if (exc is VaultUnavailableException) throw exc
+                    StoredVaultPayload()
+                }
+                vaultUnavailable = false
+                seedDeviceTokens()
+            }
+        }
+        emitSnapshot(lastError = null)
     }
 
     fun effectiveInteropConfig(): SparInteropConfig {
@@ -172,6 +204,7 @@ class IdentityLifecycleManager(
         totpPepper: String? = null,
         sparNetworkEnabled: Boolean? = null,
     ) {
+        loadVaultIfUnavailable()
         lock.withLock {
             val cur = vaultState
             val updated = cur.copy(
@@ -192,6 +225,11 @@ class IdentityLifecycleManager(
      * NEVER creates a new identity on startup or failure.
      */
     suspend fun resumeExistingSessionIfAuthorized(sparIdClient: SparIdServiceClient): IdentityStatusSnapshot {
+        try {
+            loadVaultIfUnavailable()
+        } catch (exc: VaultUnavailableException) {
+            return emitSnapshot(lastError = exc.message)
+        }
         val v = vaultState
         val cfg = effectiveInteropConfig()
         if (!cfg.sparNetworkEnabled || !v.hasActiveSessionTokens || !cfg.hasCdcCredentialsConfigured) {
@@ -244,6 +282,7 @@ class IdentityLifecycleManager(
         if (!termsAccepted) {
             throw CdcConfigurationException("SPAR app terms consent is required to onboard an anonymous identity.")
         }
+        loadVaultIfUnavailable()
         val staged = lock.withLock {
             val cur = vaultState
             if (cur.hasCommittedCredentials) {
@@ -315,6 +354,7 @@ class IdentityLifecycleManager(
      * Discards interrupted staged onboarding credentials at explicit user request.
      */
     suspend fun discardStagedOnboardingExplicitly(): IdentityStatusSnapshot {
+        loadVaultIfUnavailable()
         lock.withLock {
             val cleaned = vaultState.copy(
                 tempUsername = "",
@@ -330,6 +370,7 @@ class IdentityLifecycleManager(
      * Explicit user-initiated login using stored local credentials (e.g. after local logout).
      */
     suspend fun loginStoredCredentialsExplicitly(sparIdClient: SparIdServiceClient): IdentityStatusSnapshot {
+        loadVaultIfUnavailable()
         val session = reauthenticateCommittedIdentity()
         tokenManager.refreshToken()
         if (!vaultState.hasSparIdProvisioned) {
@@ -347,6 +388,7 @@ class IdentityLifecycleManager(
      * retaining encrypted credentials for future re-login and preserving all ledger history.
      */
     suspend fun logoutActiveSessionExplicitly(): IdentityStatusSnapshot {
+        loadVaultIfUnavailable()
         val activeSession = currentCdcSessionOrNull()
         val recordId = vaultState.localIdentityRecordId
         if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
@@ -378,6 +420,7 @@ class IdentityLifecycleManager(
      */
     suspend fun resetLocalIdentityExplicitly(confirmed: Boolean): IdentityStatusSnapshot {
         require(confirmed) { "Explicit user confirmation is required before resetting local identity credentials." }
+        loadVaultIfUnavailable()
         val activeSession = currentCdcSessionOrNull()
         val previousRecordId = vaultState.localIdentityRecordId
         if (activeSession != null && effectiveInteropConfig().sparNetworkEnabled) {
@@ -413,6 +456,7 @@ class IdentityLifecycleManager(
         require(confirmationPhrase == REMOTE_DELETE_CONFIRMATION_PHRASE) {
             "Remote account deletion requires exact confirmation phrase '$REMOTE_DELETE_CONFIRMATION_PHRASE'."
         }
+        loadVaultIfUnavailable()
         val uid = vaultState.cdcUid
         require(uid.isNotBlank()) { "No active SPAR identity is connected." }
         val previousRecordId = vaultState.localIdentityRecordId
@@ -535,6 +579,7 @@ class IdentityLifecycleManager(
      * (staged credentials, a committed session, a wipe) is never dropped halfway.
      */
     private suspend fun persistLocked(next: StoredVaultPayload) {
+        check(!vaultUnavailable) { "The vault was never read; saving now would overwrite the stored credentials." }
         withContext(NonCancellable + ioContext) {
             vault.save(next)
             vaultState = next
