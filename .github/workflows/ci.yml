@@ -11,13 +11,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   android:
     runs-on: ubuntu-latest
+    concurrency:
+      group: android-${{ github.ref }}
+      cancel-in-progress: true
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +38,10 @@ jobs:
   ios:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]')
     runs-on: macos-26
+    # Only a newer iOS run replaces a waiting one: macOS runners are scarce, and an ordinary push must not cancel it.
+    concurrency:
+      group: ios-${{ contains(github.event.head_commit.message, '[ios]') && github.ref || github.run_id }}
+      cancel-in-progress: true
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -53,7 +56,7 @@ jobs:
           key: konan-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: konan-${{ runner.os }}-
       - name: iOS simulator tests
-        run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test --console=plain
+        run: ./gradlew :core:model:iosSimulatorArm64Test :core:barcode:iosSimulatorArm64Test :core:ledger:iosSimulatorArm64Test :spar-integration:iosSimulatorArm64Test --continue --console=plain
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
