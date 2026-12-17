@@ -42,7 +42,7 @@ class SparIdServiceClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun getExistingIdentity(cdcUid: String): SparIdRecord? {
+    suspend fun getExistingIdentity(cdcUid: String): SparIdRecord? {
         require(cdcUid.isNotBlank()) { "cdcUid is required for SPAR ID Service lookup." }
         val cfg = configProvider()
         val resp = httpClient.request(
@@ -63,7 +63,7 @@ class SparIdServiceClient(
         return parseRecord(resp.bodyText, sourceMethod = "GET")
     }
 
-    fun initializeIdentity(
+    suspend fun initializeIdentity(
         cdcUid: String,
         appId: String = SparIdRecord.DEFAULT_APP_ID,
         allowCreatePost: Boolean = true,

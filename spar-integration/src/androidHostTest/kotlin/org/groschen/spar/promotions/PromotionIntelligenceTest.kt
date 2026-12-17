@@ -5,6 +5,7 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.util.Base64
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.groschen.core.barcode.ServerTimeClock
@@ -39,7 +40,7 @@ class PromotionIntelligenceTest {
     }
 
     @Test
-    fun `parses live Joker, Voucher, Detail, Property, Receipt, and 404 Rabattmarkerl responses and tracks diffs truthfully`() {
+    fun `parses live Joker, Voucher, Detail, Property, Receipt, and 404 Rabattmarkerl responses and tracks diffs truthfully`() = runTest {
         var nowMs = 1_796_905_365_000L // 2026-12-10T12:22:45Z
         val clock = ServerTimeClock({ nowMs })
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
@@ -261,7 +262,7 @@ class PromotionIntelligenceTest {
     }
 
     @Test
-    fun `fetchReceiptsReadOnly parses verified fields without inventing savings and redacts sensitive fields`() {
+    fun `fetchReceiptsReadOnly parses verified fields without inventing savings and redacts sensitive fields`() = runTest {
         val clock = ServerTimeClock({ 1_796_905_365_000L })
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
         val cdc = SapCdcClient(

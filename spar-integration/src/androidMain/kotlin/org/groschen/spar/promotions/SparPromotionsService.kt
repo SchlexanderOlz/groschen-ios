@@ -21,6 +21,7 @@ import org.groschen.core.model.VoucherBenefit
 import org.groschen.core.model.VoucherHintSettings
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.http.AuthenticatedSparHttpClient
+import org.groschen.spar.util.runCatchingExceptCancellation
 
 data class JokersFetchResult(
     val bannerImageUrl: String?,
@@ -71,7 +72,7 @@ class SparPromotionsService(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun fetchFeatureFlags(cdcUid: String): FeatureFlagsSnapshot {
+    suspend fun fetchFeatureFlags(cdcUid: String): FeatureFlagsSnapshot {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "user_features",
@@ -94,7 +95,7 @@ class SparPromotionsService(
         )
     }
 
-    fun fetchJokersOverview(cdcUid: String): JokersFetchResult {
+    suspend fun fetchJokersOverview(cdcUid: String): JokersFetchResult {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "user_jokers",
@@ -142,7 +143,7 @@ class SparPromotionsService(
      * Live-verified `GET users/{cdcId}/promotions/jokers/{jokerId}` (`JokerDetailsResponse`).
      * Merges server-provided `title`, `conditionsText`, `validAt`, and `validAtType` into [existing].
      */
-    fun fetchJokerDetail(cdcUid: String, existing: JokerBenefit): JokerBenefit {
+    suspend fun fetchJokerDetail(cdcUid: String, existing: JokerBenefit): JokerBenefit {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "joker_detail",
@@ -169,7 +170,7 @@ class SparPromotionsService(
         )
     }
 
-    fun fetchVouchersOverview(cdcUid: String): VouchersFetchResult {
+    suspend fun fetchVouchersOverview(cdcUid: String): VouchersFetchResult {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "user_coupons",
@@ -226,7 +227,7 @@ class SparPromotionsService(
      * Live-verified `GET users/{cdcId}/promotions/vouchers/{couponId}` (`CouponDetailsResponse`).
      * Retrieves server-authoritative `conditionsText`, `priceDescription`, `validAt`, and high-res `image`.
      */
-    fun fetchVoucherDetail(cdcUid: String, existing: VoucherBenefit): VoucherBenefit {
+    suspend fun fetchVoucherDetail(cdcUid: String, existing: VoucherBenefit): VoucherBenefit {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "voucher_detail",
@@ -260,7 +261,7 @@ class SparPromotionsService(
      * Queries Rabattmarkerl campaign details and clearly separates "no active campaign"
      * (HTTP 404 "Artikel nicht gefunden." + `public/rabattmarkerl/info` HTTP 204) from actual API errors.
      */
-    fun fetchRabattmarkerlStatus(
+    suspend fun fetchRabattmarkerlStatus(
         cdcUid: String,
         digitalCollectingPropertyEnabled: Boolean = false,
     ): RabattmarkerlState {
@@ -296,7 +297,7 @@ class SparPromotionsService(
                 ?.let { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }
 
             // Cross-check unauthenticated public/rabattmarkerl/info (204 = confirmed no active campaign)
-            val publicInfoResp = runCatching {
+            val publicInfoResp = runCatchingExceptCancellation {
                 httpClient.request(
                     endpointKey = "public_rabattmarkerl_info",
                     method = "GET",
@@ -322,7 +323,7 @@ class SparPromotionsService(
         )
     }
 
-    fun fetchCheckoutProperties(cdcUid: String): CheckoutJokerProperties {
+    suspend fun fetchCheckoutProperties(cdcUid: String): CheckoutJokerProperties {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "user_properties",
@@ -341,7 +342,7 @@ class SparPromotionsService(
      * Updates checkout Joker auto-redemption or manual 0..4 Joker count on Property Service
      * (`POST properties/v3/spar-app-at/v1/users/{cdcId}/properties`, matching `x34.java` & `j84.java`).
      */
-    fun updateCheckoutJokerSelection(
+    suspend fun updateCheckoutJokerSelection(
         cdcUid: String,
         promoAutoRedemption: Boolean,
         numberOfSelectedJokers: Int,
@@ -384,7 +385,7 @@ class SparPromotionsService(
      * Fetches official read-only CMS Joker terms (`GET public/joker/terms/0?scheme=light`)
      * and converts simple HTML paragraphs into clean readable plain text without inventing rules.
      */
-    fun fetchOfficialJokerTermsPlainText(): String? {
+    suspend fun fetchOfficialJokerTermsPlainText(): String? {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "public_joker_terms",
@@ -418,7 +419,7 @@ class SparPromotionsService(
      * Never invents savings values: `serverConfirmedSavingsCents` is populated ONLY when an
      * explicit unambiguous integer/decimal discount total field is present on the server item.
      */
-    fun fetchReceiptsReadOnly(cdcUid: String): ReceiptsFetchResult {
+    suspend fun fetchReceiptsReadOnly(cdcUid: String): ReceiptsFetchResult {
         val cfg = configProvider()
         val resp = httpClient.request(
             endpointKey = "user_receipts_get",

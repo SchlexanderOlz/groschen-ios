@@ -3,6 +3,7 @@ package org.groschen.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -127,8 +128,11 @@ class GroschenViewModel(
     fun resumeSessionIfActive() {
         viewModelScope.launch {
             withContext(ioDispatcher) {
-                runCatching {
+                try {
                     container.identityManager.resumeExistingSessionIfAuthorized(container.sparIdClient)
+                } catch (exc: Exception) {
+                    // The manager already maps failures to a status snapshot; only cancellation must propagate.
+                    if (exc is CancellationException) throw exc
                 }
             }
         }
@@ -148,6 +152,7 @@ class GroschenViewModel(
                 postMessage("Konto eingerichtet.")
                 refreshPromotions()
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Einrichtung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isIdentityBusy = false)
@@ -170,6 +175,7 @@ class GroschenViewModel(
                 postMessage("Angemeldet.")
                 refreshPromotions()
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Anmeldung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isIdentityBusy = false)
@@ -186,6 +192,7 @@ class GroschenViewModel(
                 }
                 postMessage("Abgemeldet. Dein Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Abmeldung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isIdentityBusy = false)
@@ -203,6 +210,7 @@ class GroschenViewModel(
                 }
                 postMessage("Lokales Konto zurückgesetzt. Dein Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Zurücksetzen fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isIdentityBusy = false)
@@ -223,6 +231,7 @@ class GroschenViewModel(
                 }
                 postMessage("SPAR-Konto gelöscht. Dein lokales Sparbuch bleibt erhalten.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Remote-Löschung fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Unbekannter Fehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isIdentityBusy = false)
@@ -274,6 +283,7 @@ class GroschenViewModel(
                     "Aktualisiert: ${state.unredeemedActiveJokerCount} Joker, ${state.activeVouchers.size} Gutscheine."
                 )
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Abruf fehlgeschlagen: ${Redactor.redactText(exc.message ?: "Netzwerkfehler")}")
             } finally {
                 _opState.value = _opState.value.copy(isRefreshingPromotions = false)
@@ -293,6 +303,7 @@ class GroschenViewModel(
                 }
                 _selectedJokerDetail.value = detailed
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Details konnten nicht nachgeladen werden: ${Redactor.redactText(exc.message ?: "")}")
             } finally {
                 _opState.value = _opState.value.copy(isLoadingDetail = false)
@@ -316,6 +327,7 @@ class GroschenViewModel(
                 }
                 _selectedVoucherDetail.value = detailed
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Gutschein-Details nicht erreichbar: ${Redactor.redactText(exc.message ?: "")}")
             } finally {
                 _opState.value = _opState.value.copy(isLoadingDetail = false)
@@ -348,6 +360,7 @@ class GroschenViewModel(
                     else "Manuelle Joker-Auswahl gespeichert ($selectedCount ausgewählt)."
                 )
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Einstellung konnte nicht gespeichert werden: ${Redactor.redactText(exc.message ?: "")}")
             } finally {
                 _opState.value = _opState.value.copy(isUpdatingCheckoutProps = false)
@@ -377,6 +390,7 @@ class GroschenViewModel(
                 _opState.value = _opState.value.copy(lastReceiptSyncNote = note)
                 postMessage(note)
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 val msg = "Kassenbon-Sync: ${Redactor.redactText(exc.message ?: "Fehler")}"
                 _opState.value = _opState.value.copy(lastReceiptSyncNote = msg)
                 postMessage(msg)
@@ -424,6 +438,7 @@ class GroschenViewModel(
                 }
                 postMessage(msg)
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Bon konnte nicht gespeichert werden: ${exc.message}")
             }
         }
@@ -441,6 +456,7 @@ class GroschenViewModel(
                 }
                 postMessage("Als eigenständiger Einkauf bestätigt.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Bestätigung fehlgeschlagen: ${exc.message}")
             }
         }
@@ -471,6 +487,7 @@ class GroschenViewModel(
                 }
                 postMessage("Ersparnis (${parsed.formatAustrian()}) aus Kassenbon übernommen.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Import fehlgeschlagen: ${exc.message}")
             }
         }
@@ -507,6 +524,7 @@ class GroschenViewModel(
                 }
                 postMessage("${parsed.formatAustrian()} im Lebenszeit-Spararchiv gespeichert.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Speichern fehlgeschlagen: ${exc.message}")
             }
         }
@@ -533,6 +551,7 @@ class GroschenViewModel(
                 }
                 postMessage("Nachvollziehbare Korrektur auf ${parsed.formatAustrian()} verbucht.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Korrektur fehlgeschlagen: ${exc.message}")
             }
         }
@@ -550,6 +569,7 @@ class GroschenViewModel(
                 }
                 postMessage("Eintrag nachvollziehbar storniert (Original bleibt im Verlauf sichtbar).")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Stornierung fehlgeschlagen: ${exc.message}")
             }
         }
@@ -565,6 +585,7 @@ class GroschenViewModel(
                 onReady?.invoke(exported)
                 postMessage("JSON-Backup erstellt (${exported.length} Zeichen).")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Backup-Export fehlgeschlagen: ${exc.message}")
             }
         }
@@ -583,6 +604,7 @@ class GroschenViewModel(
                         "${result.importedReceiptsCount} Bons neu."
                 )
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Backup-Import fehlgeschlagen: ${exc.message}")
             }
         }
@@ -596,6 +618,7 @@ class GroschenViewModel(
                 }
                 postMessage("Persönliches Spararchiv vollständig gelöscht.")
             } catch (exc: Exception) {
+                if (exc is CancellationException) throw exc
                 postMessage("Archivlöschung abgelehnt: ${exc.message}")
             }
         }

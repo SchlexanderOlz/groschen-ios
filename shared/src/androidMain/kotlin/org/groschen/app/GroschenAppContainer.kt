@@ -2,6 +2,7 @@ package org.groschen.app
 
 import android.content.Context
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.barcode.SparCodeGenerator
 import org.groschen.core.ledger.IncomingReceiptCandidate
@@ -171,6 +172,7 @@ open class GroschenAppContainer(
                 storageFile = promotionsArchiveFile,
                 promotionsService = promotionsService,
                 serverClock = serverClock,
+                ioContext = Dispatchers.IO,
             )
             val receiptCoordinator = ReceiptSyncCoordinator(
                 promotionsService = promotionsService,

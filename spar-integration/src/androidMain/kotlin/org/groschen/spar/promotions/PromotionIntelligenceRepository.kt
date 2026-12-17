@@ -2,9 +2,14 @@ package org.groschen.spar.promotions
 
 import java.io.File
 import java.util.UUID
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -19,6 +24,7 @@ import org.groschen.core.model.StatusAuthority
 import org.groschen.core.model.ViennaTime
 import org.groschen.core.model.VoucherBenefit
 import org.groschen.core.model.VoucherHintSettings
+import org.groschen.spar.util.runCatchingExceptCancellation
 
 @Serializable
 data class PromotionArchiveState(
@@ -74,8 +80,18 @@ class PromotionIntelligenceRepository(
     private val promotionsService: SparPromotionsService,
     private val serverClock: ServerTimeClock,
     private val maxTimelineEvents: Int = 250,
+    /**
+     * Context for the blocking file I/O of the persist block. Production passes `Dispatchers.IO` so the
+     * file is never written on the main thread; the default keeps the caller's context.
+     */
+    private val ioContext: CoroutineContext = EmptyCoroutineContext,
 ) {
-    private val lock = Any()
+    /**
+     * Mutual exclusion for the merge-and-persist blocks. They contain no network call, so the lock is
+     * never held while waiting for the server. [Mutex] is not reentrant: nothing inside `withLock`
+     * may take the lock again.
+     */
+    private val lock = Mutex()
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -84,22 +100,28 @@ class PromotionIntelligenceRepository(
     private val _state = MutableStateFlow(loadFromDisk())
     val state: StateFlow<PromotionArchiveState> = _state.asStateFlow()
 
-    fun refreshAllForIdentity(cdcUid: String, identityFingerprint: String): PromotionArchiveState {
+    suspend fun refreshAllForIdentity(cdcUid: String, identityFingerprint: String): PromotionArchiveState {
         val nowMs = serverClock.nowEpochMillis()
-        val features = runCatching { promotionsService.fetchFeatureFlags(cdcUid) }
+        // Everything read from `_state` before or between the network calls can be stale by the time the
+        // merge runs (another coroutine may have persisted in the meantime). Fallbacks are therefore only
+        // *decided* here and resolved against the current state inside the lock below.
+        val features = runCatchingExceptCancellation { promotionsService.fetchFeatureFlags(cdcUid) }
             .getOrDefault(FeatureFlagsSnapshot())
-        val props = runCatching { promotionsService.fetchCheckoutProperties(cdcUid) }
-            .getOrDefault(_state.value.checkoutProperties)
+        val fetchedProps = runCatchingExceptCancellation { promotionsService.fetchCheckoutProperties(cdcUid) }
+            .getOrNull()
         val jokersResult = promotionsService.fetchJokersOverview(cdcUid)
         val vouchersResult = promotionsService.fetchVouchersOverview(cdcUid)
         val rabattState = promotionsService.fetchRabattmarkerlStatus(
             cdcUid = cdcUid,
-            digitalCollectingPropertyEnabled = props.digitalRabattmarkerl,
+            digitalCollectingPropertyEnabled = (fetchedProps ?: _state.value.checkoutProperties).digitalRabattmarkerl,
         )
-        val termsText = _state.value.officialJokerTermsText
-            ?: runCatching { promotionsService.fetchOfficialJokerTermsPlainText() }.getOrNull()
+        val fetchedTerms = if (_state.value.officialJokerTermsText == null) {
+            runCatchingExceptCancellation { promotionsService.fetchOfficialJokerTermsPlainText() }.getOrNull()
+        } else {
+            null
+        }
 
-        return synchronized(lock) {
+        return lock.withLock {
             val prev = _state.value
             val sameIdentity = prev.lastRefreshIdentityFingerprint == null ||
                 prev.lastRefreshIdentityFingerprint == identityFingerprint
@@ -133,8 +155,8 @@ class PromotionIntelligenceRepository(
                 historicalVouchers = mergedHistVouchers,
                 voucherHintSettings = vouchersResult.hintSettings ?: prev.voucherHintSettings,
                 rabattmarkerlState = rabattState,
-                checkoutProperties = props,
-                officialJokerTermsText = termsText,
+                checkoutProperties = fetchedProps ?: prev.checkoutProperties,
+                officialJokerTermsText = prev.officialJokerTermsText ?: fetchedTerms,
                 changeTimeline = (newEvents + prev.changeTimeline).take(maxTimelineEvents),
                 lastRefreshedAtEpochMs = nowMs,
                 lastRefreshIdentityFingerprint = identityFingerprint,
@@ -145,12 +167,12 @@ class PromotionIntelligenceRepository(
         }
     }
 
-    fun loadJokerDetail(cdcUid: String, jokerId: String): JokerBenefit {
+    suspend fun loadJokerDetail(cdcUid: String, jokerId: String): JokerBenefit {
         val current = _state.value.activeJokers.firstOrNull { it.id == jokerId }
             ?: _state.value.historicalJokers.firstOrNull { it.id == jokerId }
             ?: throw IllegalArgumentException("Unbekannte Joker-ID: $jokerId")
         val detailed = promotionsService.fetchJokerDetail(cdcUid, current)
-        synchronized(lock) {
+        lock.withLock {
             val prev = _state.value
             val next = prev.copy(
                 activeJokers = prev.activeJokers.map { if (it.id == jokerId) detailed else it },
@@ -161,12 +183,12 @@ class PromotionIntelligenceRepository(
         return detailed
     }
 
-    fun loadVoucherDetail(cdcUid: String, voucherId: String): VoucherBenefit {
+    suspend fun loadVoucherDetail(cdcUid: String, voucherId: String): VoucherBenefit {
         val current = _state.value.activeVouchers.firstOrNull { it.id == voucherId }
             ?: _state.value.historicalVouchers.firstOrNull { it.id == voucherId }
             ?: throw IllegalArgumentException("Unbekannte Gutschein-ID: $voucherId")
         val detailed = promotionsService.fetchVoucherDetail(cdcUid, current)
-        synchronized(lock) {
+        lock.withLock {
             val prev = _state.value
             val next = prev.copy(
                 activeVouchers = prev.activeVouchers.map { if (it.id == voucherId) detailed else it },
@@ -177,7 +199,7 @@ class PromotionIntelligenceRepository(
         return detailed
     }
 
-    fun updateCheckoutJokerSelection(
+    suspend fun updateCheckoutJokerSelection(
         cdcUid: String,
         autoRedemption: Boolean,
         selectedJokersCount: Int,
@@ -187,15 +209,19 @@ class PromotionIntelligenceRepository(
             promoAutoRedemption = autoRedemption,
             numberOfSelectedJokers = selectedJokersCount,
         )
-        synchronized(lock) {
+        lock.withLock {
             persistLocked(_state.value.copy(checkoutProperties = updated))
         }
         return updated
     }
 
-    fun clearPromotionCacheOnly() = synchronized(lock) {
-        if (storageFile.exists()) storageFile.delete()
-        _state.value = PromotionArchiveState()
+    suspend fun clearPromotionCacheOnly() {
+        lock.withLock {
+            withContext(ioContext) {
+                if (storageFile.exists()) storageFile.delete()
+                _state.value = PromotionArchiveState()
+            }
+        }
     }
 
     private fun reconcileJokers(
@@ -433,14 +459,21 @@ class PromotionIntelligenceRepository(
         }.getOrDefault(PromotionArchiveState())
     }
 
-    private fun persistLocked(next: PromotionArchiveState) {
-        storageFile.parentFile?.mkdirs()
-        val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
-        tmp.writeText(json.encodeToString(next), Charsets.UTF_8)
-        if (!tmp.renameTo(storageFile)) {
-            storageFile.writeText(json.encodeToString(next), Charsets.UTF_8)
-            tmp.delete()
+    /**
+     * Writes the archive file (atomic rename) off the caller's thread and then publishes [next].
+     * Must be called with [lock] held. The state is published inside the same block as the write, so a
+     * cancellation can never leave the file and the in-memory state diverged.
+     */
+    private suspend fun persistLocked(next: PromotionArchiveState) {
+        withContext(ioContext) {
+            storageFile.parentFile?.mkdirs()
+            val tmp = File(storageFile.parentFile, "${storageFile.name}.tmp")
+            tmp.writeText(json.encodeToString(next), Charsets.UTF_8)
+            if (!tmp.renameTo(storageFile)) {
+                storageFile.writeText(json.encodeToString(next), Charsets.UTF_8)
+                tmp.delete()
+            }
+            _state.value = next
         }
-        _state.value = next
     }
 }
