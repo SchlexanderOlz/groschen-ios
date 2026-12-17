@@ -1,14 +1,18 @@
 package org.groschen.spar
 
-import com.google.common.truth.Truth.assertThat
-import java.io.File
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.util.Base64
-import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertIs
+import kotlin.io.encoding.Base64
+import org.groschen.spar.storage.deleteRecursivelyQuietly
+import org.groschen.spar.storage.newTempDir
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.io.files.Path
+import kotlinx.io.files.SystemFileSystem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -38,9 +42,9 @@ import org.groschen.spar.promotions.SparPromotionsService
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
 import org.groschen.spar.vault.StoredVaultPayload
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 
 /**
  * Cancelling a coroutine that is waiting for the network must end in cancellation: no [CdcException], no
@@ -49,31 +53,30 @@ import org.junit.Test
  */
 class CancellationPropagationTest {
 
-    private val secret = Base64.getEncoder()
-        .encodeToString("unit-test-cdc-session-secret-32b".toByteArray(StandardCharsets.UTF_8))
+    private val secret = Base64.encode("unit-test-cdc-session-secret-32b".encodeToByteArray())
     private val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
     private val clock = ServerTimeClock({ 1_750_000_000_000L })
-    private lateinit var dir: File
+    private lateinit var dir: Path
 
-    @Before
+    @BeforeTest
     fun setUp() {
-        dir = Files.createTempDirectory("groschen-cancel").toFile()
+        dir = newTempDir()
     }
 
-    @After
+    @AfterTest
     fun tearDown() {
-        dir.deleteRecursively()
+        deleteRecursivelyQuietly(dir)
     }
 
     private fun jwt(): String {
-        val enc = Base64.getUrlEncoder().withoutPadding()
-        val payload = enc.encodeToString(
+        val enc = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+        val payload = enc.encode(
             buildJsonObject {
                 put("UID", "cdc-1")
                 put("exp", 1_900_000_000L)
-            }.toString().toByteArray()
+            }.toString().encodeToByteArray()
         )
-        return "${enc.encodeToString("""{"alg":"RS256"}""".toByteArray())}.$payload.SIG"
+        return "${enc.encode("""{"alg":"RS256"}""".encodeToByteArray())}.$payload.SIG"
     }
 
     /**
@@ -86,7 +89,7 @@ class CancellationPropagationTest {
         val answer = CompletableDeferred<Unit>()
         var reached = CompletableDeferred<String>()
         val cdcCalls = mutableListOf<String>()
-        val sparCalls = AtomicInteger()
+        val sparCalls = AtomicCounter()
         var sparStatus = 200
         val diagnostics = ResearchDiagnosticRecorder()
 
@@ -144,9 +147,9 @@ class CancellationPropagationTest {
     }
 
     private fun assertCancellationOnly(thrown: Throwable?) {
-        assertThat(thrown).isInstanceOf(CancellationException::class.java)
-        assertThat(thrown).isNotInstanceOf(CdcException::class.java)
-        assertThat(thrown).isNotInstanceOf(TokenRefreshException::class.java)
+        assertIs<CancellationException>(thrown)
+        assertFalse(thrown is CdcException)
+        assertFalse(thrown is TokenRefreshException)
     }
 
     private val session = CdcSession("cdc-1", "tok", secret)
@@ -164,7 +167,7 @@ class CancellationPropagationTest {
 
     private val cipher = RawKeyAesGcmCipherProvider()
 
-    private fun vault() = EncryptedFileCredentialVault(Path(File(dir, "vault.enc").path), cipher)
+    private fun vault() = EncryptedFileCredentialVault(Path(dir, "vault.enc"), cipher)
 
     private class RecordingBridge : IdentityArchiveBridge {
         val statusUpdates = mutableListOf<IdentityArchiveStatus>()
@@ -207,7 +210,7 @@ class CancellationPropagationTest {
         val thrown = cancelWhileHanging(backend) { backend.cdcClient.getJwt(session) }
 
         assertCancellationOnly(thrown)
-        assertThat(backend.diagnostics.entries.value).isEmpty()
+        assertTrue(backend.diagnostics.entries.value.isEmpty())
     }
 
     @Test
@@ -232,7 +235,7 @@ class CancellationPropagationTest {
         }
 
         assertCancellationOnly(thrown)
-        assertThat(backend.diagnostics.entries.value.filter { it.endpointKey == "test" }).isEmpty()
+        assertTrue(backend.diagnostics.entries.value.filter { it.endpointKey == "test" }.isEmpty())
     }
 
     @Test
@@ -257,8 +260,8 @@ class CancellationPropagationTest {
         }
 
         assertCancellationOnly(thrown)
-        assertThat(backend.sparCalls.get()).isEqualTo(1)
-        assertThat(backend.diagnostics.entries.value.filter { it.endpointKey == "test" }).isEmpty()
+        assertEquals(1, backend.sparCalls.get())
+        assertTrue(backend.diagnostics.entries.value.filter { it.endpointKey == "test" }.isEmpty())
     }
 
     // --- SparTokenManager ---------------------------------------------------------------------------------
@@ -286,7 +289,7 @@ class CancellationPropagationTest {
         assertCancellationOnly(thrown)
 
         hang = false
-        assertThat(withTimeout(5.seconds) { tokens.getValidToken() }).isNotEmpty()
+        assertTrue(withTimeout(5.seconds) { tokens.getValidToken() }.isNotEmpty())
     }
 
     @Test
@@ -316,7 +319,7 @@ class CancellationPropagationTest {
     // --- IdentityLifecycleManager -------------------------------------------------------------------------
 
     @Test
-    fun `cancelling the session resume neither marks the session offline nor invalid, and frees both locks`() = runTest(timeout = 30.seconds) {
+    fun `cancelling the session resume neither marks the session offline nor invalid and frees both locks`() = runTest(timeout = 30.seconds) {
         val backend = Backend().apply { hang += "accounts.getJWT" }
         val mgr = manager(backend, activeVault)
 
@@ -324,9 +327,9 @@ class CancellationPropagationTest {
 
         assertCancellationOnly(thrown)
         val status = mgr.status.value
-        assertThat(status.isOfflineCachedSession).isFalse()
-        assertThat(status.lifecycleState).isNotEqualTo(AuthLifecycleState.SESSION_EXPIRED_OR_INVALID)
-        assertThat(status.lastErrorRedacted).isNull()
+        assertFalse(status.isOfflineCachedSession)
+        assertNotEquals(AuthLifecycleState.SESSION_EXPIRED_OR_INVALID, status.lifecycleState)
+        assertNull(status.lastErrorRedacted)
 
         backend.hang.clear()
         withTimeout(5.seconds) {
@@ -344,8 +347,8 @@ class CancellationPropagationTest {
         val thrown = cancelWhileHanging(backend) { mgr.logoutActiveSessionExplicitly() }
 
         assertCancellationOnly(thrown)
-        assertThat(mgr.currentCdcUidOrNull()).isEqualTo("cdc-1")
-        assertThat(bridge.statusUpdates).isEmpty()
+        assertEquals("cdc-1", mgr.currentCdcUidOrNull())
+        assertTrue(bridge.statusUpdates.isEmpty())
     }
 
     @Test
@@ -357,8 +360,8 @@ class CancellationPropagationTest {
         val thrown = cancelWhileHanging(backend) { mgr.resetLocalIdentityExplicitly(confirmed = true) }
 
         assertCancellationOnly(thrown)
-        assertThat(mgr.status.value.hasStoredCredentials).isTrue()
-        assertThat(bridge.statusUpdates).isEmpty()
+        assertTrue(mgr.status.value.hasStoredCredentials)
+        assertTrue(bridge.statusUpdates.isEmpty())
     }
 
     @Test
@@ -373,14 +376,14 @@ class CancellationPropagationTest {
 
         assertCancellationOnly(thrown)
         // Staged on disk before accounts.register was called, so even a killed process could recover.
-        assertThat(onDiskWhileRegistering.hasStagedTempCredentials).isTrue()
-        assertThat(onDiskWhileRegistering.hasCommittedCredentials).isFalse()
+        assertTrue(onDiskWhileRegistering.hasStagedTempCredentials)
+        assertFalse(onDiskWhileRegistering.hasCommittedCredentials)
         // The server created the account, so its credentials must not get lost.
         val reloaded = vault().load()
-        assertThat(reloaded.username).isEqualTo(onDiskWhileRegistering.tempUsername)
-        assertThat(reloaded.password).isEqualTo(onDiskWhileRegistering.tempPassword)
-        assertThat(reloaded.cdcUid).isEqualTo("cdc-1")
-        assertThat(reloaded.hasStagedTempCredentials).isFalse()
+        assertEquals(onDiskWhileRegistering.tempUsername, reloaded.username)
+        assertEquals(onDiskWhileRegistering.tempPassword, reloaded.password)
+        assertEquals("cdc-1", reloaded.cdcUid)
+        assertFalse(reloaded.hasStagedTempCredentials)
     }
 
     @Test
@@ -404,9 +407,9 @@ class CancellationPropagationTest {
             mgr.deleteRemoteAccountExplicitly(http, IdentityLifecycleManager.REMOTE_DELETE_CONFIRMATION_PHRASE)
         }
 
-        assertThat(vault().load().hasCommittedCredentials).isFalse()
-        assertThat(mgr.currentCdcUidOrNull()).isNull()
-        assertThat(bridge.statusUpdates).containsExactly(IdentityArchiveStatus.REMOTE_DELETED_BY_USER)
+        assertFalse(vault().load().hasCommittedCredentials)
+        assertNull(mgr.currentCdcUidOrNull())
+        assertEquals(listOf(IdentityArchiveStatus.REMOTE_DELETED_BY_USER), bridge.statusUpdates.toList())
     }
 
     // --- PromotionIntelligenceRepository ------------------------------------------------------------------
@@ -414,7 +417,7 @@ class CancellationPropagationTest {
     @Test
     fun `cancelling a promotions refresh stops at the request in flight`() = runTest(timeout = 30.seconds) {
         val backend = Backend()
-        val requests = AtomicInteger()
+        val requests = AtomicCounter()
         val reached = CompletableDeferred<String>()
         backend.reached = reached
         val tokens = SparTokenManager(backend.cdcClient, clock, { session })
@@ -430,7 +433,7 @@ class CancellationPropagationTest {
             },
         )
         val repo = PromotionIntelligenceRepository(
-            Path(File(dir, "promos.json").path),
+            Path(dir, "promos.json"),
             SparPromotionsService(http, { cfg }, clock),
             clock,
         )
@@ -439,8 +442,8 @@ class CancellationPropagationTest {
 
         assertCancellationOnly(thrown)
         // runCatching around the first call would have swallowed the cancellation and started the next requests.
-        assertThat(requests.get()).isEqualTo(1)
-        assertThat(repo.state.value.lastRefreshedAtEpochMs).isNull()
-        assertThat(File(dir, "promos.json").exists()).isFalse()
+        assertEquals(1, requests.get())
+        assertNull(repo.state.value.lastRefreshedAtEpochMs)
+        assertFalse(SystemFileSystem.exists(Path(dir, "promos.json")))
     }
 }

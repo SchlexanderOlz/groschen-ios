@@ -1,12 +1,18 @@
 package org.groschen.spar.identity
 
-import com.google.common.truth.Truth.assertThat
-import java.io.File
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.util.Base64
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
+import kotlin.test.assertFailsWith
+import kotlin.io.encoding.Base64
+import kotlinx.io.IOException
 import kotlinx.io.files.Path
+import org.groschen.spar.storage.deleteRecursivelyQuietly
+import org.groschen.spar.storage.newTempDir
+import org.groschen.spar.storage.readStoredFile
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -14,7 +20,6 @@ import org.groschen.core.barcode.ServerTimeClock
 import org.groschen.core.model.AuthLifecycleState
 import org.groschen.core.model.IdentityArchiveStatus
 import org.groschen.core.model.IdentityHistoryRecord
-import org.groschen.spar.assertThrowsSuspending
 import org.groschen.spar.auth.CdcAuthException
 import org.groschen.spar.auth.CdcChallengeRequiredException
 import org.groschen.spar.auth.CdcSession
@@ -28,16 +33,15 @@ import org.groschen.spar.http.SparPolicyException
 import org.groschen.spar.id.SparIdServiceClient
 import org.groschen.spar.vault.EncryptedFileCredentialVault
 import org.groschen.spar.vault.RawKeyAesGcmCipherProvider
-import org.junit.Test
+import kotlin.test.Test
 
 class SparAuthAndIdentityTest {
 
-    private val mockSecretB64 = Base64.getEncoder()
-        .encodeToString("unit-test-cdc-session-secret-32b".toByteArray(StandardCharsets.UTF_8))
+    private val mockSecretB64 = Base64.encode("unit-test-cdc-session-secret-32b".encodeToByteArray())
 
     private fun makeJwt(uid: String, expSec: Long, iatSec: Long = 1_700_000_000L): String {
-        val header = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
+        val header = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+            .encode("""{"alg":"RS256","typ":"JWT"}""".encodeToByteArray())
         val payloadJson = buildJsonObject {
             put("UID", uid)
             put("sub", uid)
@@ -45,21 +49,40 @@ class SparAuthAndIdentityTest {
             put("exp", expSec)
             put("isVerified", false)
         }.toString()
-        val payload = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(payloadJson.toByteArray())
+        val payload = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+            .encode(payloadJson.encodeToByteArray())
         return "$header.$payload.TEST_SIGNATURE"
+    }
+
+    private fun percentDecode(text: String): String {
+        val out = mutableListOf<Byte>()
+        var i = 0
+        while (i < text.length) {
+            val c = text[i]
+            if (c == '%') {
+                out += text.substring(i + 1, i + 3).toInt(16).toByte()
+                i += 3
+            } else if (c == '+') {
+                out += ' '.code.toByte()
+                i++
+            } else {
+                out.addAll(c.toString().encodeToByteArray().toList())
+                i++
+            }
+        }
+        return out.toByteArray().decodeToString()
     }
 
     private fun parseForm(body: String): Map<String, String> =
         body.split('&').filter { it.contains('=') }.associate { pair ->
             val idx = pair.indexOf('=')
-            val k = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8)
-            val v = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
+            val k = percentDecode(pair.substring(0, idx))
+            val v = percentDecode(pair.substring(idx + 1))
             k to v
         }
 
     @Test
-    fun `oauth1 signing, dual key selection, and anti-captcha guard match verified protocol`() = runTest {
+    fun `oauth1 signing and dual key selection and anti-captcha guard match verified protocol`() = runTest {
         val seenCalls = mutableListOf<Pair<String, Map<String, String>>>()
         val clock = ServerTimeClock({ 1_700_000_000_000L })
         val cfg = SparInteropConfig(cdcApiKey = "KEY_A_TEST", cdcJwtApiKey = "KEY_B_TEST")
@@ -85,14 +108,14 @@ class SparAuthAndIdentityTest {
 
         val session = CdcSession(cdcUid = "uid-1", sessionToken = "tok-1", sessionSecret = mockSecretB64)
         val jwt = cdc.getJwt(session)
-        assertThat(jwt).isNotEmpty()
-        assertThat(seenCalls[0].second["apiKey"]).isEqualTo("KEY_B_TEST")
-        assertThat(seenCalls[0].second["oauth_token"]).isEqualTo("tok-1")
-        assertThat(seenCalls[0].second["sig"]).isNotEmpty()
+        assertTrue(jwt.isNotEmpty())
+        assertEquals("KEY_B_TEST", seenCalls[0].second["apiKey"])
+        assertEquals("tok-1", seenCalls[0].second["oauth_token"])
+        assertTrue(seenCalls[0].second["sig"]!!.isNotEmpty())
 
         val consents = cdc.fetchCustomConsents(session)
-        assertThat(consents).containsEntry("terms.app", true)
-        assertThat(seenCalls[1].second["apiKey"]).isEqualTo("KEY_B_TEST")
+        assertEquals(true, consents["terms.app"])
+        assertEquals("KEY_B_TEST", seenCalls[1].second["apiKey"])
 
         // Verify exact RFC-3986 + URL-safe Base64 (with '=' padding) OAuth1 HMAC-SHA1 signature
         val sig = SapCdcClient.computeOAuth1Signature(
@@ -101,9 +124,9 @@ class SparAuthAndIdentityTest {
             baseUrl = "https://accounts.eu2.gigya.com/accounts.getJWT",
             params = mapOf("a" to "1", "b" to "hello world~"),
         )
-        assertThat(sig).endsWith("=")
-        assertThat(sig).doesNotContain("+")
-        assertThat(sig).doesNotContain("/")
+        assertTrue(sig.endsWith("="))
+        assertFalse(sig.contains("+"))
+        assertFalse(sig.contains("/"))
 
         // Verify strict refusal to bypass CAPTCHA / SAPtcha challenges
         val captchaCdc = SapCdcClient(
@@ -113,13 +136,13 @@ class SparAuthAndIdentityTest {
                 RawHttpResponse(200, emptyMap(), """{"errorCode":401020,"errorMessage":"CAPTCHA required"}""")
             },
         )
-        assertThrowsSuspending<CdcChallengeRequiredException> {
+        assertFailsWith<CdcChallengeRequiredException> {
             captchaCdc.handshakeGmid()
         }
     }
 
     @Test
-    fun `proactive refresh, reactive 401 retry, fatal 404000 relogin, and zero SP-Device-Id`() = runTest {
+    fun `proactive refresh and reactive 401 retry and fatal 404000 relogin and zero SP-Device-Id`() = runTest {
         var nowMs = 1_700_000_000_000L
         val clock = ServerTimeClock({ nowMs })
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
@@ -153,13 +176,13 @@ class SparAuthAndIdentityTest {
         )
 
         val t1 = tm.getValidToken()
-        assertThat(SparTokenManager.decodeJwtClaimsUnverified(t1).uid).isEqualTo("uid-2")
+        assertEquals("uid-2", SparTokenManager.decodeJwtClaimsUnverified(t1).uid)
 
         // Advance inside 5-minute proactive refresh buffer -> triggers 404000 -> relogin -> fresh JWT
         nowMs += 3_400_000L
         val t2 = tm.getValidToken()
-        assertThat(relogins).isEqualTo(1)
-        assertThat(t2).isNotEqualTo(t1)
+        assertEquals(1, relogins)
+        assertNotEquals(t1, t2)
 
         // Verify reactive HTTP 401 retry, host allowlist enforcement, and zero SP-Device-Id transmission
         var sparAttempts = 0
@@ -181,7 +204,7 @@ class SparAuthAndIdentityTest {
             },
         )
 
-        assertThrowsSuspending<SparPolicyException> {
+        assertFailsWith<SparPolicyException> {
             http.request("evil", "GET", "https://evil.example.com/", "users/uid-2/jokers")
         }
 
@@ -192,22 +215,22 @@ class SparAuthAndIdentityTest {
             relativePath = "users/uid-2",
             extraHeaders = mapOf("SP-Device-Id" to "should-be-stripped"),
         )
-        assertThat(resp.statusCode).isEqualTo(200)
-        assertThat(sparAttempts).isEqualTo(2)
-        assertThat(capturedHeaders.last()).doesNotContainKey("SP-Device-Id")
-        assertThat(capturedHeaders.last()["SP-Device-OS-Type"]).isEqualTo("Android")
+        assertEquals(200, resp.statusCode)
+        assertEquals(2, sparAttempts)
+        assertFalse(capturedHeaders.last().containsKey("SP-Device-Id"))
+        assertEquals("Android", capturedHeaders.last()["SP-Device-OS-Type"])
 
         // Ensure ResearchDiagnosticRecorder redacted all secrets
         val logEntry = diagnostics.entries.value.first()
-        assertThat(logEntry.redactedEndpointUrl).doesNotContain("uid-2")
-        assertThat(logEntry.redactedResponseSummary).doesNotContain("AB12CD")
-        assertThat(logEntry.redactedResponseSummary).doesNotContain("iv]ct")
+        assertFalse(logEntry.redactedEndpointUrl.contains("uid-2"))
+        assertFalse(logEntry.redactedResponseSummary.contains("AB12CD"))
+        assertFalse(logEntry.redactedResponseSummary.contains("iv]ct"))
     }
 
     @Test
-    fun `crash-safe onboarding, encrypted vault, local logout vs local reset preserve identity history`() = runTest {
-        val tempDir = Files.createTempDirectory("groschen-vault-test").toFile()
-        val vaultFile = File(tempDir, "vault.enc")
+    fun `crash-safe onboarding and encrypted vault and local logout vs local reset preserve identity history`() = runTest {
+        val tempDir = newTempDir()
+        val vaultFile = Path(tempDir, "vault.enc")
         val cipher = RawKeyAesGcmCipherProvider()
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
         val clock = ServerTimeClock({ 1_750_000_000_000L })
@@ -226,7 +249,7 @@ class SparAuthAndIdentityTest {
                 url.endsWith("/accounts.register") -> {
                     registerAttempts += 1
                     seenRegisterUsernames += params.getValue("username")
-                    assertThat(params["data"]).doesNotContain("androidId")
+                    assertFalse(params["data"]!!.contains("androidId"))
                     if (registerAttempts == 1) {
                         RawHttpResponse(500, emptyMap(), """{"errorCode":500001,"errorMessage":"Transient server error"}""")
                     } else {
@@ -273,7 +296,7 @@ class SparAuthAndIdentityTest {
             }
         }
 
-        val vault1 = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
+        val vault1 = EncryptedFileCredentialVault(vaultFile, cipher)
         val cdc1 = SapCdcClient({ cfg }, clock, transport = cdcTransport)
         val mgr1 = IdentityLifecycleManager(vault1, cfg, clock, cdc1, bridge, { 1_750_000_000_000L })
         val http1 = AuthenticatedSparHttpClient(
@@ -298,18 +321,18 @@ class SparAuthAndIdentityTest {
         } catch (_: CdcAuthException) {
             // Expected transient error
         }
-        assertThat(mgr1.status.value.lifecycleState).isEqualTo(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING)
+        assertEquals(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING, mgr1.status.value.lifecycleState)
 
         // Verify vault file on disk is encrypted (contains zero plaintext secrets or JSON keys)
-        val rawDiskText = vaultFile.readBytes().toString(StandardCharsets.ISO_8859_1)
-        assertThat(rawDiskText).doesNotContain("Testkonto 1")
-        assertThat(rawDiskText).doesNotContain("tempUsername")
+        val rawDiskText = readStoredFile(vaultFile).map { (it.toInt() and 0xFF).toChar() }.joinToString("")
+        assertFalse(rawDiskText.contains("Testkonto 1"))
+        assertFalse(rawDiskText.contains("tempUsername"))
 
         // Restart manager from disk -> resumes staged recovery state and reuses exact staged UUIDs
-        val vault2 = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
+        val vault2 = EncryptedFileCredentialVault(vaultFile, cipher)
         val cdc2 = SapCdcClient({ cfg }, clock, transport = cdcTransport)
         val mgr2 = IdentityLifecycleManager(vault2, cfg, clock, cdc2, bridge, { 1_750_000_010_000L })
-        assertThat(mgr2.status.value.lifecycleState).isEqualTo(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING)
+        assertEquals(AuthLifecycleState.ONBOARDING_RECOVERY_PENDING, mgr2.status.value.lifecycleState)
 
         val sparId2 = SparIdServiceClient(
             AuthenticatedSparHttpClient(
@@ -325,42 +348,42 @@ class SparAuthAndIdentityTest {
         ) { mgr2.effectiveInteropConfig() }
 
         val onboardedSnap = mgr2.onboardNewAnonymousIdentityExplicitly(sparId2, termsAccepted = true)
-        assertThat(onboardedSnap.lifecycleState).isEqualTo(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED)
-        assertThat(seenRegisterUsernames).hasSize(2)
-        assertThat(seenRegisterUsernames[0]).isEqualTo(seenRegisterUsernames[1])
-        assertThat(archivedHistory).hasSize(1)
+        assertEquals(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED, onboardedSnap.lifecycleState)
+        assertEquals(2, seenRegisterUsernames.size)
+        assertEquals(seenRegisterUsernames[1], seenRegisterUsernames[0])
+        assertEquals(1, archivedHistory.size)
         val firstRecordId = onboardedSnap.activeIdentityRecordId!!
-        assertThat(archivedHistory[firstRecordId]?.status).isEqualTo(IdentityArchiveStatus.ACTIVE)
+        assertEquals(IdentityArchiveStatus.ACTIVE, archivedHistory[firstRecordId]?.status)
 
         // Local Logout -> keeps credentials, clears active session
         val loggedOutSnap = mgr2.logoutActiveSessionExplicitly()
-        assertThat(loggedOutSnap.lifecycleState).isEqualTo(AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED)
-        assertThat(loggedOutSnap.hasStoredCredentials).isTrue()
-        assertThat(mgr2.activeSparIdMaterialOrNull()).isNull()
-        assertThat(archivedHistory[firstRecordId]?.status).isEqualTo(IdentityArchiveStatus.LOGGED_OUT)
+        assertEquals(AuthLifecycleState.LOGGED_OUT_CREDENTIALS_STORED, loggedOutSnap.lifecycleState)
+        assertTrue(loggedOutSnap.hasStoredCredentials)
+        assertNull(mgr2.activeSparIdMaterialOrNull())
+        assertEquals(IdentityArchiveStatus.LOGGED_OUT, archivedHistory[firstRecordId]?.status)
 
         // Explicit Re-login -> restores session without creating a new account
         val reloggedSnap = mgr2.loginStoredCredentialsExplicitly(sparId2)
-        assertThat(reloggedSnap.lifecycleState).isEqualTo(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED)
-        assertThat(registerAttempts).isEqualTo(2)
+        assertEquals(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED, reloggedSnap.lifecycleState)
+        assertEquals(2, registerAttempts)
 
         // Local Identity Reset -> wipes local credentials, NEVER calls remote DELETE, preserves IdentityHistory
         val resetSnap = mgr2.resetLocalIdentityExplicitly(confirmed = true)
-        assertThat(resetSnap.lifecycleState).isEqualTo(AuthLifecycleState.UNCONNECTED_GUEST)
-        assertThat(resetSnap.hasStoredCredentials).isFalse()
-        assertThat(deleteAccountCalls).isEqualTo(0)
-        assertThat(archivedHistory[firstRecordId]?.status).isEqualTo(IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET)
-        assertThat(archivedHistory[firstRecordId]?.endedAtEpochMs).isNotNull()
+        assertEquals(AuthLifecycleState.UNCONNECTED_GUEST, resetSnap.lifecycleState)
+        assertFalse(resetSnap.hasStoredCredentials)
+        assertEquals(0, deleteAccountCalls)
+        assertEquals(IdentityArchiveStatus.LOCAL_CREDENTIALS_RESET, archivedHistory[firstRecordId]?.status)
+        assertNotNull(archivedHistory[firstRecordId]?.endedAtEpochMs)
 
-        tempDir.deleteRecursively()
+        deleteRecursivelyQuietly(tempDir)
     }
 
     @Test
     fun `resumeExistingSession distinguishes offline network errors from invalidated sessions`() = runTest {
-        val tempDir = Files.createTempDirectory("groschen-session-distinction").toFile()
-        val vaultFile = File(tempDir, "vault.enc")
+        val tempDir = newTempDir()
+        val vaultFile = Path(tempDir, "vault.enc")
         val cipher = RawKeyAesGcmCipherProvider()
-        val vault = EncryptedFileCredentialVault(Path(vaultFile.path), cipher)
+        val vault = EncryptedFileCredentialVault(vaultFile, cipher)
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
         val clock = ServerTimeClock({ 1_750_000_000_000L })
 
@@ -384,7 +407,7 @@ class SparAuthAndIdentityTest {
             serverClock = clock,
             transport = { _, _, _ ->
                 if (mode == "offline") {
-                    throw java.io.IOException("No internet connection")
+                    throw IOException("No internet connection")
                 } else {
                     RawHttpResponse(200, emptyMap(), """{"errorCode":403005,"errorMessage":"Unauthorized user"}""")
                 }
@@ -399,15 +422,15 @@ class SparAuthAndIdentityTest {
 
         // Offline IOException -> keeps session available as offline-cached without falsely marking invalidated
         val offlineSnap = mgr.resumeExistingSessionIfAuthorized(sparId)
-        assertThat(offlineSnap.lifecycleState).isEqualTo(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED)
-        assertThat(offlineSnap.isOfflineCachedSession).isTrue()
+        assertEquals(AuthLifecycleState.AUTHENTICATED_SPAR_ID_PROVISIONED, offlineSnap.lifecycleState)
+        assertTrue(offlineSnap.isOfflineCachedSession)
 
         // Explicit Gigya 403005 session invalidation -> transitions to SESSION_EXPIRED_OR_INVALID
         mode = "invalid"
         val invalidSnap = mgr.resumeExistingSessionIfAuthorized(sparId)
-        assertThat(invalidSnap.lifecycleState).isEqualTo(AuthLifecycleState.SESSION_EXPIRED_OR_INVALID)
-        assertThat(invalidSnap.isOfflineCachedSession).isFalse()
+        assertEquals(AuthLifecycleState.SESSION_EXPIRED_OR_INVALID, invalidSnap.lifecycleState)
+        assertFalse(invalidSnap.isOfflineCachedSession)
 
-        tempDir.deleteRecursively()
+        deleteRecursivelyQuietly(tempDir)
     }
 }

@@ -1,6 +1,6 @@
 package org.groschen.spar.http
 
-import com.google.common.truth.Truth.assertThat
+import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -15,7 +15,7 @@ import org.groschen.spar.auth.RawHttpResponse
 import org.groschen.spar.auth.SapCdcClient
 import org.groschen.spar.auth.SparTokenManager
 import org.groschen.spar.config.SparInteropConfig
-import org.junit.Test
+import kotlin.test.Test
 
 class AuthenticatedSparHttpClientTest {
 
@@ -51,8 +51,8 @@ class AuthenticatedSparHttpClientTest {
 
         val results = (1..3).map { i -> async { http.publicGet("p$i") } }.awaitAll()
 
-        assertThat(results.map { it.statusCode }).containsExactly(200, 200, 200)
-        assertThat(starts).containsExactly(0L, 350L, 700L).inOrder()
+        assertEquals(listOf(200, 200, 200), results.map { it.statusCode }.toList())
+        assertEquals(listOf(0L, 350L, 700L), starts.toList())
     }
 
     @Test
@@ -71,7 +71,7 @@ class AuthenticatedSparHttpClientTest {
         advanceTimeBy(1_001L)
         runCurrent()
 
-        assertThat(third.await().statusCode).isEqualTo(200)
-        assertThat(seen).containsExactly("first", "third").inOrder()
+        assertEquals(200, third.await().statusCode)
+        assertEquals(listOf("first", "third"), seen.toList())
     }
 }

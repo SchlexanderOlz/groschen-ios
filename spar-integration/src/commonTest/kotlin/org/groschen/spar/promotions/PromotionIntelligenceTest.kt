@@ -1,11 +1,14 @@
 package org.groschen.spar.promotions
 
-import com.google.common.truth.Truth.assertThat
-import java.io.File
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.util.Base64
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertIs
+import kotlin.io.encoding.Base64
 import kotlinx.io.files.Path
+import org.groschen.spar.storage.deleteRecursivelyQuietly
+import org.groschen.spar.storage.newTempDir
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -19,29 +22,28 @@ import org.groschen.spar.auth.SapCdcClient
 import org.groschen.spar.auth.SparTokenManager
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.http.AuthenticatedSparHttpClient
-import org.junit.Test
+import kotlin.test.Test
 
 class PromotionIntelligenceTest {
 
-    private val mockSecretB64 = Base64.getEncoder()
-        .encodeToString("unit-test-cdc-session-secret-32b".toByteArray(StandardCharsets.UTF_8))
+    private val mockSecretB64 = Base64.encode("unit-test-cdc-session-secret-32b".encodeToByteArray())
 
     private fun makeJwt(uid: String, expSec: Long = 1_900_000_000L): String {
-        val header = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString("""{"alg":"RS256","typ":"JWT"}""".toByteArray())
-        val payload = Base64.getUrlEncoder().withoutPadding()
-            .encodeToString(
+        val header = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+            .encode("""{"alg":"RS256","typ":"JWT"}""".encodeToByteArray())
+        val payload = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+            .encode(
                 buildJsonObject {
                     put("UID", uid)
                     put("exp", expSec)
                     put("iat", 1_700_000_000L)
-                }.toString().toByteArray()
+                }.toString().encodeToByteArray()
             )
         return "$header.$payload.SIG"
     }
 
     @Test
-    fun `parses live Joker, Voucher, Detail, Property, Receipt, and 404 Rabattmarkerl responses and tracks diffs truthfully`() = runTest {
+    fun `parses live Joker and Voucher and Detail and Property and Receipt and 404 Rabattmarkerl responses and tracks diffs truthfully`() = runTest {
         var nowMs = 1_796_905_365_000L // 2026-12-10T12:22:45Z
         val clock = ServerTimeClock({ nowMs })
         val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
@@ -185,27 +187,27 @@ class PromotionIntelligenceTest {
         )
 
         val service = SparPromotionsService(http, { cfg }, clock)
-        val tempDir = Files.createTempDirectory("groschen-promo-test").toFile()
-        val repo = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), service, clock)
+        val tempDir = newTempDir()
+        val repo = PromotionIntelligenceRepository(Path(tempDir, "promos.json"), service, clock)
 
         // 1. Initial refresh
         val state1 = repo.refreshAllForIdentity("cdc-p1", "ID-TEST0001")
-        assertThat(state1.activeJokers).hasSize(2)
-        assertThat(state1.activeVouchers).hasSize(1)
-        assertThat(state1.officialJokerTermsText).contains("Maximal 4 SPAR-Joker pro Tag.")
+        assertEquals(2, state1.activeJokers.size)
+        assertEquals(1, state1.activeVouchers.size)
+        assertTrue(state1.officialJokerTermsText!!.contains("Maximal 4 SPAR-Joker pro Tag."))
 
         // Rabattmarkerl HTTP 404 + public 204 is classified as NoActiveCampaign, NOT an auth/API error
         val rabatt = state1.rabattmarkerlState
-        assertThat(rabatt).isInstanceOf(RabattmarkerlState.NoActiveCampaign::class.java)
-        assertThat((rabatt as RabattmarkerlState.NoActiveCampaign).publicInfoReturned204).isTrue()
+        assertIs<RabattmarkerlState.NoActiveCampaign>(rabatt)
+        assertTrue((rabatt as RabattmarkerlState.NoActiveCampaign).publicInfoReturned204)
 
         // 2. Fetch live-verified detail endpoints -> populates conditionsText & validAtText
         val detailedJoker = repo.loadJokerDetail("cdc-p1", "j_1_26021201")
-        assertThat(detailedJoker.detailTitle).isEqualTo("-25% Joker - einfach sparen!")
-        assertThat(detailedJoker.conditionsText).contains("Lebensmittel- oder Getränke-Artikels")
+        assertEquals("-25% Joker - einfach sparen!", detailedJoker.detailTitle)
+        assertTrue(detailedJoker.conditionsText!!.contains("Lebensmittel- oder Getränke-Artikels"))
 
         val detailedVoucher = repo.loadVoucherDetail("cdc-p1", "26112510")
-        assertThat(detailedVoucher.conditionsText).contains("statt 1,70 mit Gutschein je Packung nur 1,29")
+        assertTrue(detailedVoucher.conditionsText!!.contains("statt 1,70 mit Gutschein je Packung nur 1,29"))
 
         // 3. Second refresh: j_1 is SERVER_CONFIRMED redeemed=true, while j_2 disappears before validTo WITHOUT redemption evidence!
         jokersPayload = """
@@ -228,42 +230,42 @@ class PromotionIntelligenceTest {
         val state2 = repo.refreshAllForIdentity("cdc-p1", "ID-TEST0001")
 
         // Previously fetched detailTitle is preserved on j_1
-        assertThat(state2.activeJokers.single().detailTitle).isEqualTo("-25% Joker - einfach sparen!")
-        assertThat(state2.activeJokers.single().redeemed).isTrue()
+        assertEquals("-25% Joker - einfach sparen!", state2.activeJokers.single().detailTitle)
+        assertTrue(state2.activeJokers.single().redeemed)
 
         // j_2 is preserved in historicalJokers with LOCALLY_INFERRED authority and NEVER marked redeemed!
-        assertThat(state2.historicalJokers).hasSize(1)
+        assertEquals(1, state2.historicalJokers.size)
         val archivedJ2 = state2.historicalJokers.single()
-        assertThat(archivedJ2.id).isEqualTo("j_2_26021201")
-        assertThat(archivedJ2.redeemed).isFalse()
-        assertThat(archivedJ2.statusAuthority).isEqualTo(StatusAuthority.LOCALLY_INFERRED)
+        assertEquals("j_2_26021201", archivedJ2.id)
+        assertFalse(archivedJ2.redeemed)
+        assertEquals(StatusAuthority.LOCALLY_INFERRED, archivedJ2.statusAuthority)
 
         // Verify change timeline records SERVER_CONFIRMED redemption for j_1 and LOCALLY_INFERRED disappearance for j_2
         val j1RedeemEvent = state2.changeTimeline.first {
             it.promotionId == "j_1_26021201" && it.changeKind == PromotionChangeKind.REDEEMED_SERVER_CONFIRMED
         }
-        assertThat(j1RedeemEvent.authority).isEqualTo(StatusAuthority.SERVER_CONFIRMED)
+        assertEquals(StatusAuthority.SERVER_CONFIRMED, j1RedeemEvent.authority)
 
         val j2DisappearEvent = state2.changeTimeline.first {
             it.promotionId == "j_2_26021201" && it.changeKind == PromotionChangeKind.DISAPPEARED_WITHOUT_REDEMPTION_EVIDENCE
         }
-        assertThat(j2DisappearEvent.authority).isEqualTo(StatusAuthority.LOCALLY_INFERRED)
+        assertEquals(StatusAuthority.LOCALLY_INFERRED, j2DisappearEvent.authority)
 
         // 4. Verify read-only GET receiptsanddeposits
         val receiptsRes = service.fetchReceiptsReadOnly("cdc-p1")
-        assertThat(receiptsRes.succeeded).isTrue()
-        assertThat(receiptsRes.items).isEmpty()
+        assertTrue(receiptsRes.succeeded)
+        assertTrue(receiptsRes.items.isEmpty())
 
         // 5. Verify manual checkout Joker selection update (0..4 Jokers)
         val updatedProps = repo.updateCheckoutJokerSelection("cdc-p1", autoRedemption = false, selectedJokersCount = 3)
-        assertThat(updatedProps.promoAutoRedemption).isFalse()
-        assertThat(updatedProps.numberOfSelectedJokers).isEqualTo(3)
+        assertFalse(updatedProps.promoAutoRedemption)
+        assertEquals(3, updatedProps.numberOfSelectedJokers)
 
 
         // 6. What the refreshes persisted reads back as the very same archive
-        val reopened = PromotionIntelligenceRepository(Path(File(tempDir, "promos.json").path), service, clock)
-        assertThat(reopened.state.value).isEqualTo(repo.state.value)
-        tempDir.deleteRecursively()
+        val reopened = PromotionIntelligenceRepository(Path(tempDir, "promos.json"), service, clock)
+        assertEquals(repo.state.value, reopened.state.value)
+        deleteRecursivelyQuietly(tempDir)
     }
 
     @Test
@@ -283,8 +285,8 @@ class PromotionIntelligenceTest {
             tokenManager = tm,
             serverClock = clock,
             transport = { method, url, _, _ ->
-                assertThat(method).isEqualTo("GET")
-                assertThat(url).endsWith("/users/cdc-r1/receiptsanddeposits")
+                assertEquals("GET", method)
+                assertTrue(url.endsWith("/users/cdc-r1/receiptsanddeposits"))
                 RawHttpResponse(
                     200,
                     emptyMap(),
@@ -313,20 +315,20 @@ class PromotionIntelligenceTest {
 
         val service = SparPromotionsService(http, { cfg }, clock)
         val result = service.fetchReceiptsReadOnly("cdc-r1")
-        assertThat(result.succeeded).isTrue()
-        assertThat(result.items).hasSize(2)
+        assertTrue(result.succeeded)
+        assertEquals(2, result.items.size)
 
         val first = result.items[0]
-        assertThat(first.receiptReference).isEqualTo("BON-9001")
-        assertThat(first.storeLabel).isEqualTo("EUROSPAR Wien")
-        assertThat(first.grossTotalTextOrCents).isEqualTo(4280L)
-        assertThat(first.serverConfirmedSavingsCents).isEqualTo(325L)
-        assertThat(first.redactedItemJson).doesNotContain("SECRET_AUID_999")
+        assertEquals("BON-9001", first.receiptReference)
+        assertEquals("EUROSPAR Wien", first.storeLabel)
+        assertEquals(4280L, first.grossTotalTextOrCents)
+        assertEquals(325L, first.serverConfirmedSavingsCents)
+        assertFalse(first.redactedItemJson.contains("SECRET_AUID_999"))
 
         val second = result.items[1]
-        assertThat(second.receiptReference).isEqualTo("BON-9002")
-        assertThat(second.grossTotalTextOrCents).isEqualTo(1250L)
+        assertEquals("BON-9002", second.receiptReference)
+        assertEquals(1250L, second.grossTotalTextOrCents)
         // Missing savings field must stay null (never invented!)
-        assertThat(second.serverConfirmedSavingsCents).isNull()
+        assertNull(second.serverConfirmedSavingsCents)
     }
 }

@@ -1,13 +1,12 @@
 package org.groschen.spar.promotions
 
-import com.google.common.truth.Truth.assertThat
-import java.io.File
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
-import java.util.Base64
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.io.encoding.Base64
+import org.groschen.spar.storage.deleteRecursivelyQuietly
+import org.groschen.spar.storage.newTempDir
 import kotlinx.io.files.Path
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -16,6 +15,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.groschen.core.barcode.ServerTimeClock
@@ -26,9 +27,9 @@ import org.groschen.spar.auth.SparTokenManager
 import org.groschen.spar.config.SparInteropConfig
 import org.groschen.spar.http.AuthenticatedSparHttpClient
 import org.groschen.spar.http.SparHttpTransport
-import org.junit.After
-import org.junit.Before
-import org.junit.Test
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
 
 /**
  * Traps of making [PromotionIntelligenceRepository] suspend: the merge-and-persist blocks need mutual
@@ -36,30 +37,29 @@ import org.junit.Test
  */
 class PromotionRepositoryConcurrencyTest {
 
-    private val secret = Base64.getEncoder()
-        .encodeToString("unit-test-cdc-session-secret-32b".toByteArray(StandardCharsets.UTF_8))
+    private val secret = Base64.encode("unit-test-cdc-session-secret-32b".encodeToByteArray())
     private val clock = ServerTimeClock({ 1_796_905_365_000L })
     private val cfg = SparInteropConfig(cdcApiKey = "K_A", cdcJwtApiKey = "K_B")
-    private lateinit var dir: File
+    private lateinit var dir: Path
 
-    @Before
+    @BeforeTest
     fun setUp() {
-        dir = Files.createTempDirectory("groschen-repo-concurrency").toFile()
+        dir = newTempDir()
     }
 
-    @After
+    @AfterTest
     fun tearDown() {
-        dir.deleteRecursively()
+        deleteRecursivelyQuietly(dir)
     }
 
     private fun jwt(): String {
-        val enc = Base64.getUrlEncoder().withoutPadding()
-        val header = enc.encodeToString("""{"alg":"RS256"}""".toByteArray())
-        val payload = enc.encodeToString(
+        val enc = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+        val header = enc.encode("""{"alg":"RS256"}""".encodeToByteArray())
+        val payload = enc.encode(
             buildJsonObject {
                 put("UID", "cdc-1")
                 put("exp", 1_900_000_000L)
-            }.toString().toByteArray()
+            }.toString().encodeToByteArray()
         )
         return "$header.$payload.SIG"
     }
@@ -81,7 +81,7 @@ class PromotionRepositoryConcurrencyTest {
             transport = transport,
         )
         val service = SparPromotionsService(http, { cfg }, clock)
-        return PromotionIntelligenceRepository(Path(File(dir, "promos.json").path), service, clock, ioContext = ioDispatcher)
+        return PromotionIntelligenceRepository(Path(dir, "promos.json"), service, clock, ioContext = ioDispatcher)
     }
 
     private val jokersJson = """
@@ -117,9 +117,9 @@ class PromotionRepositoryConcurrencyTest {
         advanceUntilIdle()
 
         val state = repo.state.value
-        assertThat(state.activeJokers.map { it.id }).containsExactly("j1")
-        assertThat(state.checkoutProperties.numberOfSelectedJokers).isEqualTo(3)
-        assertThat(state.checkoutProperties.promoAutoRedemption).isFalse()
+        assertEquals(listOf("j1"), state.activeJokers.map { it.id }.toList())
+        assertEquals(3, state.checkoutProperties.numberOfSelectedJokers)
+        assertFalse(state.checkoutProperties.promoAutoRedemption)
     }
 
     @Test
@@ -139,7 +139,7 @@ class PromotionRepositoryConcurrencyTest {
         )
         launch { repo.refreshAllForIdentity("cdc-1", "FP-1") }
         advanceUntilIdle()
-        assertThat(repo.state.value.activeJokers.map { it.id }).containsExactly("j1")
+        assertEquals(listOf("j1"), repo.state.value.activeJokers.map { it.id }.toList())
 
         jokers = """
             {"jokers":[
@@ -152,21 +152,21 @@ class PromotionRepositoryConcurrencyTest {
         advanceUntilIdle()
 
         val state = repo.state.value
-        assertThat(state.activeJokers.map { it.id }).containsExactly("j1", "j2")
-        assertThat(state.activeJokers.first { it.id == "j1" }.detailTitle).isEqualTo("Detail-Titel")
+        assertEquals(listOf("j1", "j2"), state.activeJokers.map { it.id }.toList())
+        assertEquals("Detail-Titel", state.activeJokers.first { it.id == "j1" }.detailTitle)
     }
 
     @Test
-    fun `fallback checkout properties come from the state at merge time, not from before the network calls`() = runTest(
-        timeout = kotlin.time.Duration.parse("30s"),
+    fun `fallback checkout properties come from the state at merge time and not from before the network calls`() = runTest(
+        timeout = 30.seconds,
     ) {
-        val jokersRequested = CountDownLatch(1)
-        val releaseJokers = CountDownLatch(1)
+        val jokersRequested = CompletableDeferred<Unit>()
+        val releaseJokers = CompletableDeferred<Unit>()
         val repo = repository(
             { method, url, _, body ->
                 if (url.endsWith("/jokers")) {
-                    jokersRequested.countDown()
-                    check(releaseJokers.await(20, TimeUnit.SECONDS)) { "test gate was never released" }
+                    jokersRequested.complete(Unit)
+                    withTimeout(20.seconds) { releaseJokers.await() } // the gate must be released by the test
                 }
                 // Property GET fails -> refresh falls back to the properties it already has.
                 if (url.endsWith("/properties") && method == "GET") {
@@ -175,20 +175,20 @@ class PromotionRepositoryConcurrencyTest {
                     happyResponse(method, url, body)
                 }
             },
-            Dispatchers.IO,
+            Dispatchers.Default,
         )
 
         withContext(Dispatchers.Default) {
             val refresh = async { repo.refreshAllForIdentity("cdc-1", "FP-1") }
-            check(jokersRequested.await(20, TimeUnit.SECONDS)) { "refresh never reached the jokers request" }
+            withTimeout(20.seconds) { jokersRequested.await() } // the refresh must reach the jokers request
             // While the refresh waits for the server, the user changes the checkout properties.
             repo.updateCheckoutJokerSelection("cdc-1", autoRedemption = false, selectedJokersCount = 3)
-            releaseJokers.countDown()
+            releaseJokers.complete(Unit)
             refresh.await()
         }
 
         val props = repo.state.value.checkoutProperties
-        assertThat(props.numberOfSelectedJokers).isEqualTo(3)
-        assertThat(props.promoAutoRedemption).isFalse()
+        assertEquals(3, props.numberOfSelectedJokers)
+        assertFalse(props.promoAutoRedemption)
     }
 }
