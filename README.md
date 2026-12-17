@@ -73,10 +73,11 @@ On Linux and Windows the shared code can be compiled for iOS, but not linked or 
 
 `codemagic.yaml` holds one workflow, `ios-testflight`. It signs the app and uploads it for internal testers only. It never starts by itself. Needed once:
 
-1. An app record in App Store Connect with the bundle id from `iosApp/project.yml`.
-2. This repository added as an app in Codemagic.
-3. In Codemagic, an App Store Connect API key with the name used in `codemagic.yaml` under `integrations`, and a variable group `code-signing` with the secret `CERTIFICATE_PRIVATE_KEY`.
-4. Internal testers in TestFlight.
+1. The bundle id from `iosApp/project.yml` registered as an App ID at developer.apple.com (Certificates, Identifiers & Profiles > Identifiers). The app needs no extra capabilities.
+2. An app record in App Store Connect with that bundle id.
+3. This repository added as an app in Codemagic, in the team that holds the App Store Connect API key named in `codemagic.yaml` under `integrations`.
+4. A variable group `code-signing` with the secret `CERTIFICATE_PRIVATE_KEY` that this app can see: either a group under the team's global variables that allows this app, or the same group added to this app. Use the key of the existing distribution certificate. A new key creates a new certificate, and Apple allows only three.
+5. Internal testers in TestFlight.
 
 Then start the workflow by hand in Codemagic. The build contains no SPAR keys: enter them in the app (see below).
 
