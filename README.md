@@ -76,7 +76,7 @@ On Linux and Windows the shared code can be compiled for iOS, but not linked or 
 1. The bundle id from `iosApp/project.yml` registered as an App ID at developer.apple.com (Certificates, Identifiers & Profiles > Identifiers). The app needs no extra capabilities.
 2. An app record in App Store Connect with that bundle id.
 3. This repository added as an app in Codemagic, in the team that holds the App Store Connect API key named in `codemagic.yaml` under `integrations`.
-4. A variable group `code-signing` with the secret `CERTIFICATE_PRIVATE_KEY` that this app can see: either a group under the team's global variables that allows this app, or the same group added to this app. Use the key of the existing distribution certificate. A new key creates a new certificate, and Apple allows only three.
+4. A variable group `code-signing` with the secret `CERTIFICATE_PRIVATE_KEY` that this app can see: either a group under the team's global variables that allows this app, or a group added to this app. Codemagic never shows a saved secret again, so a group that lives only in another app cannot be copied. If you still have the key of an existing distribution certificate, use it. Otherwise create a new RSA 2048 key (`ssh-keygen -t rsa -b 2048 -m PEM -f groschen_distribution_key -q -N ""`) and paste it into the group: the first build then creates a new distribution certificate. Apple allows only three, so check the count under Certificates first, and never revoke one that another app uses.
 5. Internal testers in TestFlight.
 
 Then start the workflow by hand in Codemagic. The build contains no SPAR keys: enter them in the app (see below).
